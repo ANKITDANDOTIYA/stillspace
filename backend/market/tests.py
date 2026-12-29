@@ -92,6 +92,50 @@ class MarketplaceTests(TestCase):
         exchange.assert_called_once()
 
 
+class SignInTests(TestCase):
+    def test_email_flow(self):
+        client = Client(enforce_csrf_checks=True)
+        register = "/api/auth/email/register/"
+        login = "/api/auth/email/login/"
+        values = {"email": "Test@example.org", "name": "Sam", "password": "strong-test-password"}
+        self.assertEqual(client.post(register, values, "application/json").status_code, 403)
+        client.get("/api/me/")
+
+        def post(path, data):
+            return client.post(path, data, "application/json", HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
+
+        self.assertEqual(post(register, values).status_code, 201)
+        self.assertEqual(client.get("/api/me/").json()["name"], "Sam")
+        account = Account.objects.get(login_email="test@example.org")
+        self.assertTrue(account.check_password(values["password"]))
+        self.assertEqual(post("/api/auth/logout/", {}).status_code, 204)
+        values["email"] = "test@example.org"
+        self.assertEqual(post(register, values).status_code, 409)
+        self.assertEqual(post(login, {**values, "password": "wrong"}).status_code, 400)
+        self.assertEqual(post(login, values).status_code, 204)
+        self.assertEqual(client.get("/api/me/").json()["id"], account.id)
+
+    @override_settings(GOOGLE_CLIENT_ID="id", GOOGLE_CLIENT_SECRET="secret")
+    @patch("market.auth.requests.get")
+    @patch("market.auth.requests.post")
+    def test_google_login(self, exchange, profile):
+        path = "/api/auth/google/"
+        start = self.client.get(path, {"next": "42"})
+        query = parse_qs(urlsplit(start.url).query)
+        self.assertEqual(query["scope"], ["openid profile"])
+        params = {"state": query["state"][0], "code": "code"}
+        self.client.get("/api/auth/github/callback/", params)
+        exchange.assert_not_called()
+        start = self.client.get(path, {"next": "42"})
+        params["state"] = parse_qs(urlsplit(start.url).query)["state"][0]
+        exchange.return_value.json.return_value = {"access_token": "provider-token"}
+        profile.return_value.json.return_value = {"sub": "123", "name": "Asha"}
+        response = self.client.get(path + "callback/", params)
+        self.assertEqual(response.url, "/sessions/42")
+        self.assertEqual(self.client.get("/api/me/").json()["name"], "Asha")
+        self.assertEqual(Account.objects.get(google_id="123").role, "user")
+
+
 class LastSeatTests(TransactionTestCase):
     def test_concurrent_booking(self):
         host = Account.objects.create(username="host", role="creator")

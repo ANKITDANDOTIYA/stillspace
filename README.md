@@ -12,9 +12,13 @@ cd stillspace
 docker compose up --build
 ```
 
-Open [localhost:8080](http://localhost:8080). The first build downloads dependencies, applies the database migrations and seeds six upcoming sessions. The public catalog works immediately. For sign-in, follow the GitHub setup below.
+Open [localhost:8080](http://localhost:8080). The first build downloads dependencies, applies the database migrations and seeds six upcoming sessions. Email registration and login work immediately.
 
 Use `docker compose down` to stop the app. The PostgreSQL volume persists across restarts. Compose also accepts the standalone `docker-compose up --build` command on systems with that executable.
+
+## Sign in
+
+Use **Sign in → Create account** to register with a name, email and password of at least eight characters. Django hashes the password. Email login uses the address as a username without mailbox verification. Google and GitHub accounts use their provider IDs and have separate booking histories.
 
 ## Enable GitHub sign-in
 
@@ -24,6 +28,14 @@ Use `docker compose down` to stop the app. The PostgreSQL volume persists across
 4. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env`. Keep that file private. Use a long random `DJANGO_SECRET_KEY` to preserve logins across container restarts.
 5. Run `docker compose up --build -d` to apply the settings. Open the site using **localhost** so the callback and cookies use the same host.
 
+## Enable Google sign-in
+
+1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), select or create a Google Cloud project. Configure branding and audience. For an external app in testing, add your Google account to the test users.
+2. Under **Clients**, create a **Web application**. Add `http://localhost:8080/api/auth/google/callback/` as an authorized redirect URI, including the final slash. The server requests the `openid profile` scopes.
+3. Save the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Run `docker compose up --build -d` and select **Google** on the sign-in screen.
+
+## Environment
+
 | Variable | Purpose |
 | --- | --- |
 | PUBLIC_URL | Browser origin used for OAuth, CSRF and JWT validation. Defaults to http://localhost:8080. |
@@ -31,26 +43,29 @@ Use `docker compose down` to stop the app. The PostgreSQL volume persists across
 | DJANGO_SECRET_KEY | Signing key. A blank value creates a fresh random key at backend startup. |
 | POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD | Database settings shared by both services. Compose supplies local defaults. Set a private password before first startup. Changes to these settings do not reinitialize an existing volume. |
 | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET | OAuth app credentials needed for login. |
+| GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET | Google OAuth web client credentials. |
 | SEED_DEMO | Defaults to true. Set false before first startup for an empty catalog. |
 
 ## Demo flow
 
 1. Browse **Explore**, filter by category or date, and search for a title or host. The heart saves a session in this browser.
-2. Select a session and choose **Sign in to book**. Authorize GitHub, return to the detail page and select **Book now**. Check **My bookings** for the confirmation.
+2. Select a session and choose **Sign in to book**. Use email, Google or GitHub, return to the detail page and select **Book now**. Check **My bookings** for the confirmation.
 3. Open **Edit profile** to update your display name or HTTPS avatar URL.
 4. Select **Host a session**, then **Become a creator**. Use **New session** to publish a future date, duration, capacity, cover and description. The form uses the browser's time zone.
-5. Sign in with a second GitHub account in a private browser window and book the new session. The creator's dashboard shows the attendee under the booking count. Creators can also book other hosts' sessions.
+5. Sign in with a second account in a private browser window and book the new session. The creator's dashboard shows the attendee under the booking count. Creators can also book other hosts' sessions.
 6. Edit the session or cancel it from the creator dashboard. A session with zero bookings can be deleted. A cancellation preserves booking records under **Past & cancelled**. Sessions move to history at their start time.
 
 ## Architecture
 
-Nginx listens on loopback port 8080 and forwards API traffic to Django REST Framework and page requests to a separate Nginx container serving the React SPA. PostgreSQL is accessible within the Compose network. The gateway rate-limits GitHub OAuth and booking requests per source IP.
+Nginx listens on loopback port 8080 and forwards API traffic to Django REST Framework and page requests to a separate Nginx container serving the React SPA. PostgreSQL is accessible within the Compose network. The gateway rate-limits authentication and booking requests per source IP.
 
-GitHub OAuth uses a session-bound state value. Django issues an eight-hour JWT in an HttpOnly, SameSite=Lax cookie scoped to /api/. The browser sends the CSRF token on writes. The backend resolves the current role from PostgreSQL and checks session ownership on every edit. Booking and session updates lock the same database row, and a unique constraint prevents repeat reservations.
+Both OAuth providers use a session-bound state value. Django issues an eight-hour JWT in an HttpOnly, SameSite=Lax cookie scoped to /api/. The browser sends the CSRF token on writes. The backend resolves the current role from PostgreSQL and checks session ownership on every edit. Booking and session updates lock the same database row, and a unique constraint prevents repeat reservations.
 
 | API | Methods | Access |
 | --- | --- | --- |
 | /api/auth/github/ and /api/auth/github/callback/ | GET | GitHub authorization |
+| /api/auth/google/ and /api/auth/google/callback/ | GET | Google authorization |
+| /api/auth/email/register/ and /api/auth/email/login/ | POST | Email registration and login |
 | /api/auth/logout/ | POST | Signed in |
 | /api/me/ | GET, PATCH | Current profile. Guests get 204 on GET. |
 | /api/creator/ | POST | Opt into the creator role |
@@ -67,4 +82,4 @@ docker compose exec backend python manage.py test
 docker compose exec backend python manage.py makemigrations --check --dry-run
 ```
 
-The Django suite uses a separate PostgreSQL test database and simulated GitHub responses. It covers OAuth state, JWT, CSRF, role and ownership checks, booking history and simultaneous attempts to reserve the final seat. Use the demo flow above to verify a live OAuth app.
+The Django suite uses a separate PostgreSQL test database and simulated OAuth responses. It covers email login, OAuth state, JWT, CSRF, role and ownership checks, booking history and simultaneous attempts to reserve the final seat. Use the demo flow above to verify a live OAuth app.

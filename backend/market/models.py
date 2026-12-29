@@ -4,6 +4,8 @@ from django.db import models
 
 class Account(AbstractUser):
     github_id = models.BigIntegerField(unique=True, null=True)
+    google_id = models.CharField(max_length=255, unique=True, null=True)
+    login_email = models.EmailField(unique=True, null=True)
     name = models.CharField(max_length=80)
     avatar = models.URLField(max_length=500, blank=True)
     role = models.CharField(max_length=7, choices=[("user", "User"), ("creator", "Creator")], default="user")

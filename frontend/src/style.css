@@ -525,6 +525,62 @@ legend {
 .fields textarea {
   resize: vertical;
 }
+.auth .narrow {
+  margin-top: 0;
+}
+.auth .center {
+  font-size: 14px;
+  color: var(--muted);
+}
+.auth h2 {
+  color: var(--green);
+  font-size: clamp(28px, 5vw, 35px);
+}
+.auth .center p {
+  margin-top: 8px;
+}
+.auth .plain {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth .pair {
+  margin-top: 0;
+}
+.password {
+  position: relative;
+}
+.password input {
+  padding-right: 50px;
+}
+.password button {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  height: 47px;
+  width: 46px;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.google-mark {
+  font: bold 20px Arial, sans-serif;
+  color: #2767cb;
+}
 fieldset {
   padding: 0;
   margin: 0;

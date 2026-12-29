@@ -4,7 +4,7 @@ import time
 import jwt
 import requests
 from django.conf import settings
-from django.http import JsonResponse
+from django.middleware.csrf import rotate_token
 from django.shortcuts import redirect
 from django.views.decorators.http import require_GET
 from rest_framework.authentication import BaseAuthentication, SessionAuthentication
@@ -14,7 +14,34 @@ from .models import Account
 
 COOKIE = "stillspace_access"
 LIFETIME = 8 * 3600
-CALLBACK = settings.PUBLIC_URL + "/api/auth/github/callback/"
+PROVIDERS = {
+    "github": (
+        "https://github.com/login/oauth/authorize",
+        "https://github.com/login/oauth/access_token",
+        "https://api.github.com/user",
+    ),
+    "google": (
+        "https://accounts.google.com/o/oauth2/v2/auth",
+        "https://oauth2.googleapis.com/token",
+        "https://openidconnect.googleapis.com/v1/userinfo",
+    ),
+}
+
+
+def credentials(provider):
+    key = provider.upper()
+    return getattr(settings, f"{key}_CLIENT_ID"), getattr(settings, f"{key}_CLIENT_SECRET")
+
+
+def callback_url(provider):
+    return f"{settings.PUBLIC_URL}/api/auth/{provider}/callback/"
+
+
+def sign_in(request, account, response):
+    rotate_token(request)
+    response.set_cookie(COOKIE, issue(account), max_age=LIFETIME, httponly=True,
+                        secure=settings.SECURE, samesite="Lax", path="/api/")
+    return response
 
 
 def issue(account):
@@ -47,49 +74,61 @@ class CookieJWT(BaseAuthentication):
 
 
 @require_GET
-def login(request):
-    if not settings.GITHUB_CLIENT_ID or not settings.GITHUB_CLIENT_SECRET:
-        return redirect("/signin?error=setup")
+def login(request, provider="github"):
+    client_id, secret = credentials(provider)
+    if not client_id or not secret:
+        return redirect(f"/signin?error=setup&provider={provider}")
     state = secrets.token_urlsafe(32)
-    request.session["oauth_state"] = state
+    request.session["oauth_state"] = provider + ":" + state
     request.session["return_to"] = request.GET.get("next", "")
-    params = requests.Request("GET", "https://github.com/login/oauth/authorize", params={
-        "client_id": settings.GITHUB_CLIENT_ID, "state": state, "redirect_uri": CALLBACK,
-    }).prepare()
+    query = {"client_id": client_id, "state": state, "redirect_uri": callback_url(provider)}
+    if provider == "google":
+        query.update(response_type="code", scope="openid profile")
+    params = requests.Request("GET", PROVIDERS[provider][0], params=query).prepare()
     return redirect(params.url)
 
 
 @require_GET
-def callback(request):
+def callback(request, provider="github"):
     state = request.session.pop("oauth_state", "")
     code = request.GET.get("code")
-    if not code or not state or not secrets.compare_digest(state.encode(), request.GET.get("state", "").encode()):
-        return redirect("/signin?error=auth")
+    supplied = provider + ":" + request.GET.get("state", "")
+    failure = f"/signin?error=auth&provider={provider}"
+    if not code or not state or not secrets.compare_digest(state.encode(), supplied.encode()):
+        return redirect(failure)
+    client_id, secret = credentials(provider)
+    _, token_url, profile_url = PROVIDERS[provider]
     try:
-        response = requests.post("https://github.com/login/oauth/access_token", data={
-            "client_id": settings.GITHUB_CLIENT_ID, "client_secret": settings.GITHUB_CLIENT_SECRET,
-            "code": code, "redirect_uri": CALLBACK,
+        response = requests.post(token_url, data={
+            "client_id": client_id, "client_secret": secret, "grant_type": "authorization_code",
+            "code": code, "redirect_uri": callback_url(provider),
         }, headers={"Accept": "application/json"}, timeout=10)
         response.raise_for_status()
         token = response.json()["access_token"]
-        response = requests.get("https://api.github.com/user", headers={
-            "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+        response = requests.get(profile_url, headers={
+            "Authorization": f"Bearer {token}", "Accept": "application/json",
         }, timeout=10)
         response.raise_for_status()
         profile = response.json()
-        github_id = int(profile["id"])
-        name = (profile.get("name") or profile["login"])[:80]
+        if provider == "google":
+            subject = profile["sub"]
+            if not isinstance(subject, str) or not 0 < len(subject) <= 255:
+                return redirect(failure)
+            identity = {"google_id": subject}
+            name = profile.get("name") or "Google user"
+            avatar = profile.get("picture", "")
+        else:
+            identity = {"github_id": int(profile["id"])}
+            name = profile.get("name") or profile["login"]
+            avatar = profile.get("avatar_url", "")
     except (requests.RequestException, KeyError, TypeError, ValueError):
-        return redirect("/signin?error=auth")
-    account, _ = Account.objects.get_or_create(github_id=github_id, defaults={
-        "username": f"github-{github_id}", "name": name, "avatar": profile.get("avatar_url", ""),
+        return redirect(failure)
+    account, _ = Account.objects.get_or_create(**identity, defaults={
+        "username": provider + "-" + secrets.token_hex(16), "name": name[:80], "avatar": avatar or "",
     })
     if not account.is_active:
-        return redirect("/signin?error=auth")
+        return redirect(failure)
     target = request.session.pop("return_to", "")
     request.session.flush()
     destination = f"/sessions/{target}" if target.isascii() and target.isdigit() else "/dashboard"
-    result = redirect(destination)
-    result.set_cookie(COOKIE, issue(account), max_age=LIFETIME, httponly=True,
-                      secure=settings.SECURE, samesite="Lax", path="/api/")
-    return result
+    return sign_in(request, account, redirect(destination))

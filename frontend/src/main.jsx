@@ -13,6 +13,8 @@ import {
 } from "react-router-dom";
 import {
   Github,
+  Eye,
+  EyeOff,
   LogIn,
   Menu,
   X,
@@ -221,27 +223,118 @@ function Catalog({ saved, toggle, favorites }) {
   );
 }
 
-function SignIn({ user }) {
+function SignIn({ user, setUser }) {
   const [params] = useSearchParams();
   const next = params.get("next") || "";
+  const destination = /^\d+$/.test(next) ? "/sessions/" + next : "/dashboard";
+  const provider = params.get("provider") === "google" ? "Google" : "GitHub";
+  const [register, setRegister] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const errors = {
-    setup: "GitHub sign-in needs a client ID and secret. See the README for setup.",
-    auth: "GitHub sign-in failed or was cancelled. Try again.",
+    setup: provider + " sign-in needs OAuth credentials. You can use email in the meantime.",
+    auth: provider + " sign-in failed or was cancelled. Try again.",
     expired: "Your sign-in expired. Please sign in again.",
   };
-  if (user) return <Navigate to="/dashboard" replace />;
+  async function submit(event) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError("");
+    try {
+      await api("auth/email/" + (register ? "register/" : "login/"), "POST", data);
+      setUser(await api("me/"));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (user) return <Navigate to={destination} replace />;
   return (
-    <section className="wrap section">
+    <section className="wrap section auth">
       <Back />
-      <div className="panel narrow center">
-        <h2>Welcome to Stillspace</h2>
-        <p>Sign in to book a session or host your own.</p>
-        <Notice error={errors[params.get("error")]} />
-        <a className="btn" href={"/api/auth/github/?next=" + encodeURIComponent(next)}>
-          <Github size={20} />
-          Continue with GitHub
-        </a>
-      </div>
+      <form className="panel narrow fields" onSubmit={submit}>
+        <div className="center">
+          <h2>{register ? "Create your account" : "Welcome to Stillspace"}</h2>
+          <p>
+            {register
+              ? "Join Stillspace to book and host sessions."
+              : "Sign in to book a session or host your own."}
+          </p>
+        </div>
+        <Notice error={error || errors[params.get("error")]} />
+        {register && (
+          <label>
+            Name
+            <input name="name" autoComplete="name" required maxLength={80} />
+          </label>
+        )}
+        <label>
+          Email
+          <input
+            type="email"
+            name="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            required
+            maxLength={254}
+          />
+        </label>
+        <div className="password">
+          <label>
+            Password
+            <input
+              type={showPassword ? "text" : "password"}
+              name="password"
+              autoComplete={register ? "new-password" : "current-password"}
+              placeholder={register ? "At least 8 characters" : "Enter your password"}
+              required
+              minLength={register ? 8 : 1}
+              maxLength={128}
+            />
+          </label>
+          <button
+            type="button"
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            onClick={() => setShowPassword(!showPassword)}
+          >
+            {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+          </button>
+        </div>
+        <button className="btn" disabled={busy || user === undefined}>
+          {busy ? "Please wait…" : register ? "Create account" : "Sign in with email"}
+        </button>
+        <div className="divider">or continue with</div>
+        <div className="pair">
+          <a className="btn secondary" href={"/api/auth/google/?next=" + encodeURIComponent(next)}>
+            <b className="google-mark" aria-hidden="true">
+              G
+            </b>
+            Google
+          </a>
+          <a className="btn secondary" href={"/api/auth/github/?next=" + encodeURIComponent(next)}>
+            <Github size={20} />
+            GitHub
+          </a>
+        </div>
+        <div className="center">
+          {register ? "Already have an account? " : "New to Stillspace? "}
+          <button
+            className="plain"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setRegister(!register);
+              setError("");
+              setShowPassword(false);
+            }}
+          >
+            {register ? "Sign in" : "Create account"}
+          </button>
+        </div>
+      </form>
     </section>
   );
 }
@@ -301,7 +394,7 @@ function App() {
             path="/saved"
             element={<Catalog key="saved" favorites saved={saved} toggle={toggle} />}
           />
-          <Route path="/signin" element={<SignIn user={user} />} />
+          <Route path="/signin" element={<SignIn user={user} setUser={setUser} />} />
           <Route path="/sessions/:id" element={<Detail key={pathname} user={user} />} />
           <Route path="/dashboard" element={guard(<Dashboard user={user} logout={logout} />)} />
           <Route
