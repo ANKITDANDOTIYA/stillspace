@@ -90,6 +90,11 @@ class MarketplaceTests(TestCase):
         self.assertEqual(self.client.get("/api/me/").json()["name"], "alice")
         self.client.get(callback, {"code": "code", "state": state})
         exchange.assert_called_once()
+        start = self.client.get(path, {"next": "creator"})
+        state = parse_qs(urlsplit(start.url).query)["state"][0]
+        result = self.client.get(callback, {"code": "code", "state": state})
+        self.assertEqual(result.url, "/creator")
+        self.assertEqual(Account.objects.filter(github_id=123).count(), 1)
 
 
 class SignInTests(TestCase):

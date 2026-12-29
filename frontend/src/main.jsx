@@ -226,7 +226,11 @@ function Catalog({ saved, toggle, favorites }) {
 function SignIn({ user, setUser }) {
   const [params] = useSearchParams();
   const next = params.get("next") || "";
-  const destination = /^\d+$/.test(next) ? "/sessions/" + next : "/dashboard";
+  const destination = /^\d+$/.test(next)
+    ? "/sessions/" + next
+    : next === "creator"
+      ? "/creator"
+      : "/dashboard";
   const provider = params.get("provider") === "google" ? "Google" : "GitHub";
   const [register, setRegister] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -261,7 +265,11 @@ function SignIn({ user, setUser }) {
           <p>
             {register
               ? "Join Stillspace to book and host sessions."
-              : "Sign in to book a session or host your own."}
+              : next === "creator"
+                ? "Sign in to host a session."
+                : next === "dashboard"
+                  ? "Sign in to see your bookings."
+                  : "Sign in to book a session or host your own."}
           </p>
         </div>
         <Notice error={error || errors[params.get("error")]} />
@@ -379,9 +387,9 @@ function App() {
       setProblem(e.message);
     }
   }
-  function guard(page) {
+  function guard(page, guest) {
     if (user === undefined) return <Loading error={problem} />;
-    return user ? page : <Navigate to="/signin" replace />;
+    return user ? page : (guest ?? <Navigate to="/signin" replace />);
   }
   return (
     <>
@@ -396,12 +404,18 @@ function App() {
           />
           <Route path="/signin" element={<SignIn user={user} setUser={setUser} />} />
           <Route path="/sessions/:id" element={<Detail key={pathname} user={user} />} />
-          <Route path="/dashboard" element={guard(<Dashboard user={user} logout={logout} />)} />
+          <Route
+            path="/dashboard"
+            element={guard(<Dashboard user={user} logout={logout} />, <Dashboard />)}
+          />
           <Route
             path="/profile"
             element={guard(<Dashboard profile user={user} setUser={setUser} logout={logout} />)}
           />
-          <Route path="/creator" element={guard(<Creator user={user} setUser={setUser} />)} />
+          <Route
+            path="/creator"
+            element={guard(<Creator user={user} setUser={setUser} />, <Creator />)}
+          />
           <Route path="/creator/new" element={guard(<Editor user={user} />)} />
           <Route path="/creator/:id/edit" element={guard(<Editor key={pathname} user={user} />)} />
           <Route

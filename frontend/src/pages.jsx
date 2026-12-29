@@ -208,12 +208,32 @@ export function Dashboard({ profile, user, setUser, logout }) {
     <section className="wrap section">
       <div className="row">
         <h2>{profile ? "My profile" : "My bookings"}</h2>
-        <Link className="back" to={profile ? "/dashboard" : "/profile"}>
-          {profile ? "My bookings" : "Edit profile"}
-          <ArrowRight size={16} />
-        </Link>
+        {user && (
+          <Link className="back" to={profile ? "/dashboard" : "/profile"}>
+            {profile ? "My bookings" : "Edit profile"}
+            <ArrowRight size={16} />
+          </Link>
+        )}
       </div>
-      {profile ? <Profile user={user} setUser={setUser} logout={logout} /> : <Bookings />}
+      {!user ? (
+        <div className="panel booking-intro">
+          <CalendarDays size={34} aria-hidden="true" />
+          <h3>See your upcoming sessions</h3>
+          <p>Sign in to check your next session and review past or cancelled bookings.</p>
+          <div className="actions">
+            <Link className="btn" to="/signin?next=dashboard">
+              Sign in to view bookings
+            </Link>
+            <Link className="btn secondary" to="/">
+              Explore sessions
+            </Link>
+          </div>
+        </div>
+      ) : profile ? (
+        <Profile user={user} setUser={setUser} logout={logout} />
+      ) : (
+        <Bookings />
+      )}
     </section>
   );
 }
@@ -297,20 +317,43 @@ export function Creator({ user, setUser }) {
   const action = useAction();
   return (
     <section className="wrap section">
-      {user.role === "creator" ? (
+      {user?.role === "creator" ? (
         <Manage />
       ) : (
-        <div className="panel narrow center">
-          <h2>Host a session</h2>
-          <p>Become a creator to publish free online sessions and see who has booked.</p>
-          <Notice error={action.error} />
-          <button
-            className="btn"
-            disabled={action.busy}
-            onClick={() => action.run(async () => setUser(await api("creator/", "POST")))}
-          >
-            Become a creator
-          </button>
+        <div className="panel host-intro">
+          <div>
+            <h2>Host a session</h2>
+            <p>Share your practice with a free online session.</p>
+            <ul>
+              <li>
+                <CalendarDays size={20} />
+                Choose a date and duration.
+              </li>
+              <li>
+                <Users size={20} />
+                Set the number of places available.
+              </li>
+              <li>
+                <Video size={20} />
+                Publish your session and see who books.
+              </li>
+            </ul>
+            <Notice error={action.error} />
+            {user ? (
+              <button
+                className="btn"
+                disabled={action.busy}
+                onClick={() => action.run(async () => setUser(await api("creator/", "POST")))}
+              >
+                Become a creator
+              </button>
+            ) : (
+              <Link className="btn" to="/signin?next=creator">
+                Sign in to host
+              </Link>
+            )}
+          </div>
+          <img src="/6.webp" alt="" />
         </div>
       )}
     </section>

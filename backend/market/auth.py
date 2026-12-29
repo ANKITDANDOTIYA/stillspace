@@ -76,11 +76,14 @@ class CookieJWT(BaseAuthentication):
 @require_GET
 def login(request, provider="github"):
     client_id, secret = credentials(provider)
+    target = request.GET.get("next", "")
+    if target not in ("creator", "dashboard") and not (target.isascii() and target.isdigit()):
+        target = ""
     if not client_id or not secret:
-        return redirect(f"/signin?error=setup&provider={provider}")
+        return redirect(f"/signin?error=setup&provider={provider}&next={target}")
     state = secrets.token_urlsafe(32)
     request.session["oauth_state"] = provider + ":" + state
-    request.session["return_to"] = request.GET.get("next", "")
+    request.session["return_to"] = target
     query = {"client_id": client_id, "state": state, "redirect_uri": callback_url(provider)}
     if provider == "google":
         query.update(response_type="code", scope="openid profile")
@@ -93,7 +96,8 @@ def callback(request, provider="github"):
     state = request.session.pop("oauth_state", "")
     code = request.GET.get("code")
     supplied = provider + ":" + request.GET.get("state", "")
-    failure = f"/signin?error=auth&provider={provider}"
+    target = request.session.pop("return_to", "")
+    failure = f"/signin?error=auth&provider={provider}&next={target}"
     if not code or not state or not secrets.compare_digest(state.encode(), supplied.encode()):
         return redirect(failure)
     client_id, secret = credentials(provider)
@@ -131,7 +135,8 @@ def callback(request, provider="github"):
     })
     if not account.is_active:
         return redirect(failure)
-    target = request.session.pop("return_to", "")
     request.session.flush()
-    destination = f"/sessions/{target}" if target.isascii() and target.isdigit() else "/dashboard"
+    destination = "/creator" if target == "creator" else "/dashboard"
+    if target.isascii() and target.isdigit():
+        destination = f"/sessions/{target}"
     return sign_in(request, account, redirect(destination))

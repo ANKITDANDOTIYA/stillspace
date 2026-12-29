@@ -10,7 +10,8 @@ export async function api(path, method = "GET", data) {
   if (response.status === 204) return;
   const body = await response.json().catch(() => null);
   if (response.status === 401) {
-    location.assign("/signin?error=expired");
+    const next = location.pathname.startsWith("/creator") ? "creator" : "dashboard";
+    location.assign("/signin?error=expired&next=" + next);
     throw new Error("Please sign in again.");
   }
   if (response.status === 429) throw new Error("Too many requests. Wait a minute and try again.");
