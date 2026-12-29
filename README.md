@@ -1,0 +1,70 @@
+# Stillspace
+
+A sessions marketplace built for the Ahoum SpiritualTech Full-Stack Developer Intern assignment. Visitors can find free online wellness sessions. Signed-in users can book a place, manage their profile and become creators.
+
+## Run locally
+
+Install Docker Desktop or Docker Engine with Compose v2, then run these commands from a terminal.
+
+```sh
+git clone https://github.com/ANKITDANDOTIYA/stillspace.git
+cd stillspace
+docker compose up --build
+```
+
+Open [localhost:8080](http://localhost:8080). The first build downloads dependencies, applies the database migrations and seeds six upcoming sessions. The public catalog works immediately. For sign-in, follow the GitHub setup below.
+
+Use `docker compose down` to stop the app. The PostgreSQL volume persists across restarts. Compose also accepts the standalone `docker-compose up --build` command on systems with that executable.
+
+## Enable GitHub sign-in
+
+1. In GitHub, open [Developer settings → OAuth Apps](https://github.com/settings/developers). Choose **New OAuth App**.
+2. Enter an application name such as Stillspace Local. Set the homepage to `http://localhost:8080` and the authorization callback URL to `http://localhost:8080/api/auth/github/callback/`. Register the app.
+3. Copy the client ID and generate a client secret. Copy `.env.example` to `.env` in the repository root using `cp .env.example .env` or PowerShell's `Copy-Item .env.example .env`.
+4. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env`. Keep that file private. Use a long random `DJANGO_SECRET_KEY` to preserve logins across container restarts.
+5. Run `docker compose up --build -d` to apply the settings. Open the site using **localhost** so the callback and cookies use the same host.
+
+| Variable | Purpose |
+| --- | --- |
+| PUBLIC_URL | Browser origin used for OAuth, CSRF and JWT validation. Defaults to http://localhost:8080. |
+| ALLOWED_HOSTS | Comma-separated Django hosts. Keep 127.0.0.1 for the container health check. |
+| DJANGO_SECRET_KEY | Signing key. A blank value creates a fresh random key at backend startup. |
+| POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD | Database settings shared by both services. Compose supplies local defaults. Set a private password before first startup. Changes to these settings do not reinitialize an existing volume. |
+| GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET | OAuth app credentials needed for login. |
+| SEED_DEMO | Defaults to true. Set false before first startup for an empty catalog. |
+
+## Demo flow
+
+1. Browse **Explore**, filter by category or date, and search for a title or host. The heart saves a session in this browser.
+2. Select a session and choose **Sign in to book**. Authorize GitHub, return to the detail page and select **Book now**. Check **My bookings** for the confirmation.
+3. Open **Edit profile** to update your display name or HTTPS avatar URL.
+4. Select **Host a session**, then **Become a creator**. Use **New session** to publish a future date, duration, capacity, cover and description. The form uses the browser's time zone.
+5. Sign in with a second GitHub account in a private browser window and book the new session. The creator's dashboard shows the attendee under the booking count. Creators can also book other hosts' sessions.
+6. Edit the session or cancel it from the creator dashboard. A session with zero bookings can be deleted. A cancellation preserves booking records under **Past & cancelled**. Sessions move to history at their start time.
+
+## Architecture
+
+Nginx listens on loopback port 8080 and forwards API traffic to Django REST Framework and page requests to a separate Nginx container serving the React SPA. PostgreSQL is accessible within the Compose network. The gateway rate-limits GitHub OAuth and booking requests per source IP.
+
+GitHub OAuth uses a session-bound state value. Django issues an eight-hour JWT in an HttpOnly, SameSite=Lax cookie scoped to /api/. The browser sends the CSRF token on writes. The backend resolves the current role from PostgreSQL and checks session ownership on every edit. Booking and session updates lock the same database row, and a unique constraint prevents repeat reservations.
+
+| API | Methods | Access |
+| --- | --- | --- |
+| /api/auth/github/ and /api/auth/github/callback/ | GET | GitHub authorization |
+| /api/auth/logout/ | POST | Signed in |
+| /api/me/ | GET, PATCH | Current profile. Guests get 204 on GET. |
+| /api/creator/ | POST | Opt into the creator role |
+| /api/creator/dashboard/ | GET | Creator's sessions and attendees |
+| /api/sessions/ | GET, POST | Public catalog, creator publishing |
+| /api/sessions/{id}/ | GET, PATCH, DELETE | Public details, owner changes |
+| /api/bookings/ | GET, POST | Own bookings, reserve with a JSON session ID |
+
+## Verification
+
+```sh
+docker compose ps
+docker compose exec backend python manage.py test
+docker compose exec backend python manage.py makemigrations --check --dry-run
+```
+
+The Django suite uses a separate PostgreSQL test database and simulated GitHub responses. It covers OAuth state, JWT, CSRF, role and ownership checks, booking history and simultaneous attempts to reserve the final seat. Use the demo flow above to verify a live OAuth app.
