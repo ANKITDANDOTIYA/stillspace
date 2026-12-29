@@ -1,0 +1,35 @@
+databases:
+  - name: stillspace-review-db
+    plan: free
+    region: singapore
+    databaseName: stillspace
+    user: stillspace
+    ipAllowList: []
+
+services:
+  - type: web
+    name: stillspace-review
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./deploy/Dockerfile
+    healthCheckPath: /api/sessions/
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: POSTGRES_HOST
+        fromDatabase:
+          name: stillspace-review-db
+          property: host
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: stillspace-review-db
+          property: password
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
