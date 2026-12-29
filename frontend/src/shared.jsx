@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Clock, Video, ArrowLeft, Heart, Flower2, Wind, Waves, Leaf, Sun } from "lucide-react";
 import { api } from "./api";
 
@@ -52,9 +52,9 @@ export function Loading({ error }) {
     </div>
   );
 }
-export function Back({ to = "/", children = "Explore sessions" }) {
+export function Back({ to = "/", children = "Explore sessions", state }) {
   return (
-    <Link className="back" to={to}>
+    <Link className="back" to={to} state={state}>
       <ArrowLeft size={17} />
       {children}
     </Link>
@@ -75,12 +75,27 @@ export function Avatar({ user }) {
     <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
   );
 }
-export function Card({ item, saved, toggle, booking }) {
+export function SaveButton({ item, saved, toggle }) {
   return (
-    <article className="card">
-      <Link to={"/sessions/" + item.id}>
+    <button
+      className="heart"
+      aria-label={saved ? "Remove from saved" : "Save session"}
+      title={saved ? "Remove from saved" : "Save session"}
+      aria-pressed={saved}
+      onClick={() => toggle(item.id)}
+    >
+      <Heart size={19} fill={saved ? "currentColor" : "none"} />
+    </button>
+  );
+}
+export function Card({ item, saved, toggle, booking }) {
+  const { pathname, search } = useLocation();
+  const remaining = item.capacity - item.booked;
+  return (
+    <article className="card" id={"session-" + item.id}>
+      <Link to={"/sessions/" + item.id} state={{ from: pathname + search }}>
         <div className="cover">
-          <img src={photo(item)} alt="" />
+          <img src={photo(item)} alt="" loading="lazy" />
           <div className="date">
             <b>{startDate(item).getDate()}</b>
             {startDate(item).toLocaleDateString("en-US", { month: "short" })}
@@ -90,7 +105,13 @@ export function Card({ item, saved, toggle, booking }) {
           <div className="row">
             <span className="category">{item.category}</span>
             <b className="status">
-              {booking ? status(item) : item.booked >= item.capacity ? "Full" : "Free"}
+              {booking
+                ? status(item)
+                : remaining <= 0
+                  ? "Full"
+                  : remaining <= 3
+                    ? remaining + (remaining === 1 ? " spot left" : " spots left")
+                    : "Free"}
             </b>
           </div>
           <h3>{item.title}</h3>
@@ -105,16 +126,7 @@ export function Card({ item, saved, toggle, booking }) {
           </div>
         </div>
       </Link>
-      {toggle && (
-        <button
-          className="heart"
-          aria-label={saved ? "Remove from saved" : "Save session"}
-          aria-pressed={saved}
-          onClick={() => toggle(item.id)}
-        >
-          <Heart size={19} fill={saved ? "currentColor" : "none"} />
-        </button>
-      )}
+      {toggle && <SaveButton item={item} saved={saved} toggle={toggle} />}
     </article>
   );
 }

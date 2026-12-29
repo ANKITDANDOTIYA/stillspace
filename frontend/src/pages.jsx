@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { useRef, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { CalendarDays, Clock, Video, Users, Plus, Check, ArrowRight } from "lucide-react";
 import { api } from "./api";
 import {
@@ -10,6 +10,7 @@ import {
   date,
   Loading,
   Notice,
+  SaveButton,
   photo,
   status,
   time,
@@ -34,8 +35,10 @@ function useAction() {
   return { error, busy, run };
 }
 
-export function Detail({ user }) {
+export function Detail({ user, saved, toggle }) {
   const { id } = useParams();
+  const { state } = useLocation();
+  const from = state?.from || "/";
   const { data: item, error } = useData("sessions/" + id + "/");
   const action = useAction();
   const [confirmed, setConfirmed] = useState(false);
@@ -44,10 +47,23 @@ export function Detail({ user }) {
   const remaining = item.capacity - item.booked - Number(confirmed);
   return (
     <section className="wrap section">
-      <Back />
+      <Back to={from} state={{ returnToCard: id }}>
+        {from === "/saved"
+          ? "Saved sessions"
+          : from === "/dashboard"
+            ? "My bookings"
+            : from === "/creator"
+              ? "Creator dashboard"
+              : "Explore sessions"}
+      </Back>
       <div className="details">
         <div>
-          <img className="feature" src={photo(item)} alt="" />
+          <div className="detail-photo">
+            <img className="feature" src={photo(item)} alt="" />
+            {upcoming(item) && (
+              <SaveButton item={item} saved={saved.includes(item.id)} toggle={toggle} />
+            )}
+          </div>
           <span className="category">{item.category}</span>
           <h2>{item.title}</h2>
           <div className="host">
@@ -78,45 +94,53 @@ export function Detail({ user }) {
             {remaining} of {item.capacity} spots open
           </p>
           <small>Times shown in your local time zone</small>
-          <Notice error={action.error} />
-          {booked ? (
-            <>
-              <p className="success">
-                <Check size={20} />
-                {item.cancelled ? "Session cancelled" : "Booking confirmed"}
-              </p>
-              <Link to="/dashboard" className="btn">
-                My bookings
+          <div className="booking-action">
+            <Notice error={action.error} />
+            {!booked && upcoming(item) && (
+              <span className="booking-time">
+                <b>{date(item)}</b>
+                {time(item)} · {item.minutes} min
+              </span>
+            )}
+            {booked ? (
+              <>
+                <p className="success" role="status">
+                  <Check size={20} />
+                  {item.cancelled ? "Session cancelled" : "Booking confirmed"}
+                </p>
+                <Link to="/dashboard" className="btn">
+                  My bookings
+                </Link>
+              </>
+            ) : !upcoming(item) ? (
+              <p>This session is {status(item).toLowerCase()}.</p>
+            ) : user?.id === item.creator.id ? (
+              <Link className="btn" to="/creator">
+                Manage session
               </Link>
-            </>
-          ) : !upcoming(item) ? (
-            <p>This session is {status(item).toLowerCase()}.</p>
-          ) : user?.id === item.creator.id ? (
-            <Link className="btn" to="/creator">
-              Manage session
-            </Link>
-          ) : !remaining ? (
-            <button className="btn" disabled>
-              Session full
-            </button>
-          ) : user ? (
-            <button
-              className="btn"
-              disabled={action.busy}
-              onClick={() =>
-                action.run(async () => {
-                  await api("bookings/", "POST", { session: item.id });
-                  setConfirmed(true);
-                })
-              }
-            >
-              {action.busy ? "Booking…" : "Book now"}
-            </button>
-          ) : (
-            <Link className="btn" to={"/signin?next=" + id}>
-              Sign in to book
-            </Link>
-          )}
+            ) : !remaining ? (
+              <button className="btn" disabled>
+                Session full
+              </button>
+            ) : user ? (
+              <button
+                className="btn"
+                disabled={action.busy}
+                onClick={() =>
+                  action.run(async () => {
+                    await api("bookings/", "POST", { session: item.id });
+                    setConfirmed(true);
+                  })
+                }
+              >
+                {action.busy ? "Booking…" : "Book now"}
+              </button>
+            ) : (
+              <Link className="btn" to={"/signin?next=" + id}>
+                Sign in to book
+              </Link>
+            )}
+          </div>
         </aside>
       </div>
     </section>
@@ -179,10 +203,10 @@ function Bookings() {
     <>
       <div className="filters">
         <button aria-pressed={!past} onClick={() => setPast(false)}>
-          Active
+          Active ({data.filter((b) => upcoming(b.session)).length})
         </button>
         <button aria-pressed={past} onClick={() => setPast(true)}>
-          Past & cancelled
+          Past & cancelled ({data.filter((b) => !upcoming(b.session)).length})
         </button>
       </div>
       {items.length ? (
@@ -275,7 +299,7 @@ function Manage() {
             <img src={photo(item)} alt="" />
             <div className="summary">
               <span className="category">{status(item)}</span>
-              <Link to={"/sessions/" + item.id}>
+              <Link to={"/sessions/" + item.id} state={{ from: "/creator" }}>
                 <h3>{item.title}</h3>
               </Link>
               <span>
@@ -297,6 +321,7 @@ function Manage() {
             <summary>
               {item.booked} of {item.capacity} booked
             </summary>
+            <progress max={item.capacity} value={item.booked} aria-label="Booked places" />
             {data.bookings
               .filter((b) => b.session === item.id)
               .map((b, i) => (
@@ -365,10 +390,15 @@ function localDate(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function SessionForm({ item }) {
+function SessionForm({ item, user }) {
+  const titleInput = useRef(null);
+  const previewPanel = useRef(null);
   const action = useAction();
   const navigate = useNavigate();
   const [cover, setCover] = useState(item?.cover || 1);
+  const [preview, setPreview] = useState(
+    item || { title: "", category: "Yoga", minutes: 60, capacity: 12 },
+  );
   function submit(e) {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.currentTarget));
@@ -384,85 +414,134 @@ function SessionForm({ item }) {
     });
   }
   return (
-    <form className="panel fields editor" onSubmit={submit}>
-      <h2>{item ? "Edit session" : "New session"}</h2>
-      <label>
-        Title
-        <input name="title" required maxLength={100} defaultValue={item?.title} />
-      </label>
-      <label>
-        Category
-        <select name="category" defaultValue={item?.category}>
-          {Object.keys(categories).map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-      </label>
-      <fieldset>
-        <legend>Cover image</legend>
-        <div className="covers">
-          {[1, 2, 3, 4, 5, 6].map((n) => (
-            <button
-              type="button"
-              key={n}
-              aria-label={"Cover " + n}
-              aria-pressed={cover === n}
-              onClick={() => setCover(n)}
-            >
-              <img src={photo({ cover: n })} alt="" />
-            </button>
-          ))}
+    <div className="editor-layout">
+      <form
+        className="panel fields editor"
+        onSubmit={submit}
+        onChange={(e) => setPreview(Object.fromEntries(new FormData(e.currentTarget)))}
+      >
+        <div className="row">
+          <h2>{item ? "Edit session" : "New session"}</h2>
+          <button
+            type="button"
+            className="plain preview-link"
+            onClick={() => previewPanel.current.focus()}
+          >
+            Preview
+          </button>
         </div>
-      </fieldset>
-      <label>
-        Description
-        <textarea
-          name="description"
-          required
-          rows={4}
-          maxLength={2000}
-          defaultValue={item?.description}
-        />
-      </label>
-      <label>
-        Start time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
-        <input
-          name="start"
-          type="datetime-local"
-          min={localDate(Date.now() + 60000)}
-          required
-          defaultValue={item && localDate(item.start)}
-        />
-      </label>
-      <div className="pair">
         <label>
-          Duration (min)
-          <input
-            name="minutes"
-            type="number"
-            min="10"
-            max="480"
+          Title
+          <input ref={titleInput} name="title" required maxLength={100} defaultValue={item?.title} />
+        </label>
+        <label>
+          Category
+          <select name="category" defaultValue={item?.category}>
+            {Object.keys(categories).map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <fieldset>
+          <legend>Cover image</legend>
+          <div className="covers">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <button
+                type="button"
+                key={n}
+                aria-label={"Cover " + n}
+                aria-pressed={cover === n}
+                onClick={() => setCover(n)}
+              >
+                <img src={photo({ cover: n })} alt="" />
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <label>
+          Description
+          <textarea
+            name="description"
             required
-            defaultValue={item?.minutes || 60}
+            rows={4}
+            maxLength={2000}
+            defaultValue={item?.description}
           />
         </label>
         <label>
-          Capacity
+          Start time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
           <input
-            name="capacity"
-            type="number"
-            min={item?.booked || 1}
-            max="500"
+            name="start"
+            type="datetime-local"
+            min={localDate(Date.now() + 60000)}
             required
-            defaultValue={item?.capacity || 12}
+            defaultValue={item && localDate(item.start)}
           />
         </label>
-      </div>
-      <Notice error={action.error} />
-      <button className="btn" disabled={action.busy}>
-        {item ? "Save changes" : "Publish session"}
-      </button>
-    </form>
+        <div className="pair">
+          <label>
+            Duration (min)
+            <input
+              name="minutes"
+              type="number"
+              min="10"
+              max="480"
+              required
+              defaultValue={item?.minutes || 60}
+            />
+          </label>
+          <label>
+            Capacity
+            <input
+              name="capacity"
+              type="number"
+              min={item?.booked || 1}
+              max="500"
+              required
+              defaultValue={item?.capacity || 12}
+            />
+          </label>
+        </div>
+        <Notice error={action.error} />
+        <button className="btn" disabled={action.busy}>
+          {action.busy ? "Saving…" : item ? "Save changes" : "Publish session"}
+        </button>
+      </form>
+      <aside className="preview" ref={previewPanel} tabIndex={-1}>
+        <div className="row">
+          <h3>Session preview</h3>
+          <button
+            type="button"
+            className="plain preview-link"
+            onClick={() => titleInput.current.focus()}
+          >
+            Edit
+          </button>
+        </div>
+        <div className="card">
+          <div className="cover">
+            <img src={photo({ cover })} alt="" />
+          </div>
+          <div className="card-body">
+            <div className="row">
+              <span className="category">{preview.category}</span>
+              <b className="status">Free</b>
+            </div>
+            <h3>{preview.title || "Your session title"}</h3>
+            <span className="host">with {user.name}</span>
+            <div className="meta">
+              <CalendarDays size={16} />
+              {preview.start ? date(preview) + " · " + time(preview) : "Choose a start time"}
+            </div>
+            <p>
+              <Clock size={16} />
+              {preview.minutes || "—"} min <Users size={16} />
+              {preview.capacity || "—"} places
+            </p>
+          </div>
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -470,7 +549,7 @@ function Edit({ id, user }) {
   const { data, error } = useData("sessions/" + id + "/");
   if (!data) return <Loading error={error} />;
   if (data.creator.id !== user.id || !upcoming(data)) return <Navigate to="/creator" replace />;
-  return <SessionForm item={data} />;
+  return <SessionForm item={data} user={user} />;
 }
 
 export function Editor({ user }) {
@@ -479,7 +558,7 @@ export function Editor({ user }) {
   return (
     <section className="wrap section">
       <Back to="/creator">Creator dashboard</Back>
-      {id ? <Edit id={id} user={user} /> : <SessionForm />}
+      {id ? <Edit id={id} user={user} /> : <SessionForm user={user} />}
     </section>
   );
 }

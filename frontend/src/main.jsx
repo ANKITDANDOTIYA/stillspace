@@ -16,7 +16,10 @@ import {
   Eye,
   EyeOff,
   LogIn,
-  Menu,
+  Compass,
+  CalendarCheck,
+  PlusCircle,
+  LogOut,
   X,
   Heart,
   ArrowRight,
@@ -34,10 +37,15 @@ import { Avatar, Card, categories, Loading, Notice, Back, startDate, useData } f
 import { Detail, Dashboard, Creator, Editor } from "./pages";
 import "./style.css";
 
-function Header({ user, logout }) {
-  const [open, setOpen] = useState(false);
-  const { pathname } = useLocation();
-  useEffect(() => setOpen(false), [pathname]);
+function Header({ user, logout, savedCount }) {
+  const creator = user?.role === "creator";
+  const saved = (
+    <NavLink className="icon saved-link" to="/saved" aria-label="Saved sessions">
+      <Heart size={21} />
+      {savedCount > 0 && <span className="saved-count">{savedCount}</span>}
+      <span className="mobile-label">Saved</span>
+    </NavLink>
+  );
   return (
     <header>
       <div className="wrap header">
@@ -51,40 +59,40 @@ function Header({ user, logout }) {
           </span>
           Stillspace
         </Link>
-        <nav className={open ? "open" : ""}>
-          <NavLink to="/">Explore</NavLink>
-          <NavLink to="/dashboard">My bookings</NavLink>
-          <NavLink to="/creator">
-            {user?.role === "creator" ? "Creator dashboard" : "Host a session"}
+        <nav aria-label="Main navigation">
+          <NavLink to="/">
+            <Compass size={21} />
+            Explore
           </NavLink>
-          {user && (
-            <button className="plain" onClick={logout}>
-              Sign out
-            </button>
-          )}
+          <NavLink to="/dashboard">
+            <CalendarCheck size={21} />
+            <span className="desktop-label">My bookings</span>
+            <span className="mobile-label">Bookings</span>
+          </NavLink>
+          {saved}
+          <NavLink to="/creator">
+            <PlusCircle size={21} />
+            <span className="desktop-label">{creator ? "Creator dashboard" : "Host a session"}</span>
+            <span className="mobile-label">{creator ? "Creator" : "Host"}</span>
+          </NavLink>
         </nav>
         <div className="actions">
-          <NavLink className="icon" to="/saved" aria-label="Saved sessions">
-            <Heart size={21} />
-          </NavLink>
+          {saved}
           {user ? (
-            <Link aria-label="Profile" to="/profile">
-              <Avatar user={user} />
-            </Link>
+            <>
+              <Link aria-label="Profile" to="/profile">
+                <Avatar user={user} />
+              </Link>
+              <button className="icon" aria-label="Sign out" title="Sign out" onClick={logout}>
+                <LogOut size={19} />
+              </button>
+            </>
           ) : (
             <Link className="btn login" to="/signin">
               <LogIn size={17} />
               Sign in
             </Link>
           )}
-          <button
-            className="icon menu"
-            aria-expanded={open}
-            aria-label="Menu"
-            onClick={() => setOpen(!open)}
-          >
-            {open ? <X /> : <Menu />}
-          </button>
         </div>
       </div>
     </header>
@@ -93,10 +101,28 @@ function Header({ user, logout }) {
 
 function Catalog({ saved, toggle, favorites }) {
   const { data, error } = useData("sessions/");
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("All sessions");
-  const [range, setRange] = useState("Any date");
-  const [sort, setSort] = useState("Soonest");
+  const { state } = useLocation();
+  useEffect(() => {
+    if (data && state?.returnToCard) {
+      document.getElementById("session-" + state.returnToCard)?.scrollIntoView({ block: "center" });
+    }
+  }, [data, state]);
+  const [params, setParams] = useSearchParams();
+  const query = params.get("q") || "";
+  const category = params.get("category") || "All sessions";
+  const range = params.get("date") || "Any date";
+  const sort = params.get("sort") || "Soonest";
+  const available = params.has("available");
+  const [showFilters, setShowFilters] = useState(available || params.has("duration"));
+  const duration = params.get("duration") || "Any duration";
+  const filtersActive =
+    query || category !== "All sessions" || range !== "Any date" || available || params.has("duration");
+  function filter(key, value) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const days = { Today: 1, Tomorrow: 2, "Next 7 days": 7, "Next 30 days": 30 };
@@ -104,6 +130,10 @@ function Catalog({ saved, toggle, favorites }) {
   end.setDate(end.getDate() + days[range]);
   const results = data?.filter((item) => {
     if (favorites && !saved.includes(item.id)) return false;
+    if (available && item.booked >= item.capacity) return false;
+    if (duration === "Up to 30 min" && item.minutes > 30) return false;
+    if (duration === "31–60 min" && (item.minutes <= 30 || item.minutes > 60)) return false;
+    if (duration === "Over 60 min" && item.minutes <= 60) return false;
     if (category !== "All sessions" && category !== item.category) return false;
     if (
       range !== "Any date" &&
@@ -121,9 +151,7 @@ function Catalog({ saved, toggle, favorites }) {
   if (sort === "Most available")
     results?.sort((a, b) => b.capacity - b.booked - (a.capacity - a.booked));
   function reset() {
-    setQuery("");
-    setCategory("All sessions");
-    setRange("Any date");
+    setParams({}, { replace: true });
   }
   return (
     <>
@@ -147,13 +175,17 @@ function Catalog({ saved, toggle, favorites }) {
                 placeholder="Search sessions or hosts"
                 aria-label="Search sessions or hosts"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => filter("q", e.target.value)}
               />
               <label className="select">
                 <CalendarDays size={18} />
                 <span>{range}</span>
                 <ChevronDown size={15} />
-                <select aria-label="Date" value={range} onChange={(e) => setRange(e.target.value)}>
+                <select
+                  aria-label="Date"
+                  value={range}
+                  onChange={(e) => filter("date", e.target.value === "Any date" ? "" : e.target.value)}
+                >
                   {["Any date", ...Object.keys(days)].map((d) => (
                     <option key={d}>{d}</option>
                   ))}
@@ -169,27 +201,84 @@ function Catalog({ saved, toggle, favorites }) {
         <div className="row">
           <h2>{favorites ? "Saved sessions" : "Explore sessions"}</h2>
           {!favorites && (
-            <label className="select sort">
-              <SlidersHorizontal size={17} />
-              {sort}
-              <ChevronDown size={15} />
-              <select aria-label="Sort sessions" value={sort} onChange={(e) => setSort(e.target.value)}>
-                {["Soonest", "Shortest", "Longest", "Most available"].map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
+            <div className="catalog-controls">
+              <button
+                className="filter-switch"
+                aria-expanded={showFilters}
+                aria-controls="more-filters"
+                onClick={() => setShowFilters(!showFilters)}
+              >
+                <SlidersHorizontal size={17} />
+                Filters
+              </button>
+              <label className="select sort">
+                {sort}
+                <ChevronDown size={15} />
+                <select
+                  aria-label="Sort sessions"
+                  value={sort}
+                  onChange={(e) => filter("sort", e.target.value === "Soonest" ? "" : e.target.value)}
+                >
+                  {["Soonest", "Shortest", "Longest", "Most available"].map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
           )}
         </div>
         {!favorites && (
-          <div className="filters">
-            {Object.entries({ "All sessions": LayoutGrid, ...categories }).map(([label, Icon]) => (
-              <button key={label} aria-pressed={category === label} onClick={() => setCategory(label)}>
-                <Icon size={17} />
-                {label}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="filters categories">
+              {Object.entries({ "All sessions": LayoutGrid, ...categories }).map(([label, Icon]) => (
+                <button
+                  key={label}
+                  aria-pressed={category === label}
+                  onClick={() => filter("category", label === "All sessions" ? "" : label)}
+                >
+                  <Icon size={17} />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div id="more-filters" className="extra-filters" hidden={!showFilters}>
+              <label>
+                Duration
+                <select
+                  value={duration}
+                  onChange={(e) =>
+                    filter("duration", e.target.value === "Any duration" ? "" : e.target.value)
+                  }
+                >
+                  {["Any duration", "Up to 30 min", "31–60 min", "Over 60 min"].map((value) => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="available">
+                <input
+                  type="checkbox"
+                  checked={available}
+                  onChange={(e) => filter("available", e.target.checked ? "1" : "")}
+                />
+                Available spots only
+              </label>
+            </div>
+            {results && (filtersActive || sort !== "Soonest") && (
+              <div className="filter-summary">
+                <span role="status">
+                  {results.length} {results.length === 1 ? "session" : "sessions"}
+                  {range !== "Any date" && " · " + range}
+                  {params.has("duration") && " · " + duration}
+                  {available && " · Available"}
+                </span>
+                <button className="plain" onClick={reset}>
+                  <X size={15} />
+                  Clear filters
+                </button>
+              </div>
+            )}
+          </>
         )}
         {!results ? (
           <Loading error={error} />
@@ -210,10 +299,7 @@ function Catalog({ saved, toggle, favorites }) {
               </>
             ) : (
               <>
-                <p>No sessions match your filters.</p>
-                <button className="btn" onClick={reset}>
-                  Clear filters
-                </button>
+                <p>{filtersActive ? "No sessions match your filters." : "No upcoming sessions yet."}</p>
               </>
             )}
           </div>
@@ -393,7 +479,7 @@ function App() {
   }
   return (
     <>
-      <Header user={user} logout={logout} />
+      <Header user={user} logout={logout} savedCount={saved.length} />
       <main>
         <Notice error={problem} />
         <Routes>
@@ -403,7 +489,10 @@ function App() {
             element={<Catalog key="saved" favorites saved={saved} toggle={toggle} />}
           />
           <Route path="/signin" element={<SignIn user={user} setUser={setUser} />} />
-          <Route path="/sessions/:id" element={<Detail key={pathname} user={user} />} />
+          <Route
+            path="/sessions/:id"
+            element={<Detail key={pathname} user={user} saved={saved} toggle={toggle} />}
+          />
           <Route
             path="/dashboard"
             element={guard(<Dashboard user={user} logout={logout} />, <Dashboard />)}
