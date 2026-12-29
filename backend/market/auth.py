@@ -123,8 +123,11 @@ def callback(request, provider="github"):
             avatar = profile.get("avatar_url", "")
     except (requests.RequestException, KeyError, TypeError, ValueError):
         return redirect(failure)
+    # Some identity providers return signed photo URLs longer than the profile field.
+    if not isinstance(avatar, str) or len(avatar) > 500 or not avatar.startswith("https://"):
+        avatar = ""
     account, _ = Account.objects.get_or_create(**identity, defaults={
-        "username": provider + "-" + secrets.token_hex(16), "name": name[:80], "avatar": avatar or "",
+        "username": provider + "-" + secrets.token_hex(16), "name": name[:80], "avatar": avatar,
     })
     if not account.is_active:
         return redirect(failure)

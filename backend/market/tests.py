@@ -129,7 +129,9 @@ class SignInTests(TestCase):
         start = self.client.get(path, {"next": "42"})
         params["state"] = parse_qs(urlsplit(start.url).query)["state"][0]
         exchange.return_value.json.return_value = {"access_token": "provider-token"}
-        profile.return_value.json.return_value = {"sub": "123", "name": "Asha"}
+        profile.return_value.json.return_value = {
+            "sub": "123", "name": "Asha", "picture": "https://example.org/" + "x" * 500,
+        }
         response = self.client.get(path + "callback/", params)
         self.assertEqual(response.url, "/sessions/42")
         self.assertEqual(self.client.get("/api/me/").json()["name"], "Asha")
