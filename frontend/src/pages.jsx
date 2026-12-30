@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { CalendarDays, Clock, Video, Users, Plus, Check, ArrowRight } from "lucide-react";
 import { api } from "./api";
+import { useFeedback } from "./feedback";
 import {
   Avatar,
   Back,
@@ -20,20 +21,23 @@ import {
 } from "./shared";
 
 function useAction() {
+  const notify = useFeedback();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function run(action) {
+  async function run(action, message) {
     setError("");
     setBusy(true);
     try {
       await action();
+      if (message) notify(message);
     } catch (e) {
       setError(e.message);
+      notify(e.message || "Something went wrong. Please try again.", "error");
     } finally {
       setBusy(false);
     }
   }
-  return { error, busy, run };
+  return { error, busy, run, notify };
 }
 
 export function Detail({ user, saved, toggle }) {
@@ -51,7 +55,7 @@ export function Detail({ user, saved, toggle }) {
       action.run(async () => {
         await api("payments/confirm/", "POST", { checkout, session: item.id });
         setConfirmed(true);
-      });
+      }, "Payment verified. Your booking is confirmed.");
     }
   }, [user, item, checkout]);
   if (!item) return <Loading error={error} />;
@@ -150,6 +154,7 @@ export function Detail({ user, saved, toggle }) {
                       return;
                     }
                     setConfirmed(true);
+                    action.notify("Booking confirmed. Find it in My bookings.");
                   })
                 }
               >
@@ -170,19 +175,16 @@ export function Detail({ user, saved, toggle }) {
 function Profile({ user, setUser, logout }) {
   const { data: features } = useData("features/");
   const action = useAction();
-  const [success, setSuccess] = useState("");
   return (
     <form
       className="panel narrow fields"
-      onChange={() => setSuccess("")}
       onSubmit={(e) => {
         e.preventDefault();
         const values = Object.fromEntries(new FormData(e.currentTarget));
         if (!values.avatar) delete values.avatar;
         action.run(async () => {
           setUser(await api("me/", "PATCH", values));
-          setSuccess("Profile saved.");
-        });
+        }, "Your profile has been saved.");
       }}
     >
       <div className="profile-preview">
@@ -208,8 +210,7 @@ function Profile({ user, setUser, logout }) {
               event.target.value = "";
               action.run(async () => {
                 setUser(await api("me/avatar/", "POST", data));
-                setSuccess("Profile photo updated.");
-              });
+              }, "Profile photo updated.");
             }}
           />
         </label>
@@ -217,8 +218,7 @@ function Profile({ user, setUser, logout }) {
       {user.avatar && (
         <button type="button" className="plain" disabled={action.busy} onClick={() => action.run(async () => {
           setUser(await api("me/", "PATCH", { avatar: "" }));
-          setSuccess("Profile photo removed.");
-        })}>Remove photo</button>
+        }, "Profile photo removed.")}>Remove photo</button>
       )}
       <label>
         Avatar URL
@@ -232,9 +232,8 @@ function Profile({ user, setUser, logout }) {
         />
       </label>
       <Notice error={action.error} />
-      {success && <span role="status">{success}</span>}
       <button className="btn" disabled={action.busy}>
-        Save changes
+        {action.busy ? "Saving…" : "Save changes"}
       </button>
       <button type="button" className="plain" onClick={logout}>
         Sign out
@@ -325,7 +324,7 @@ function Manage() {
       action.run(async () => {
         await api("sessions/" + item.id + "/", "DELETE");
         setRevision(revision + 1);
-      });
+      }, item.booked ? "Session cancelled. Attendees can see the update." : "Session deleted.");
   }
   return (
     <>
@@ -418,7 +417,7 @@ export function Creator({ user, setUser }) {
               <button
                 className="btn"
                 disabled={action.busy}
-                onClick={() => action.run(async () => setUser(await api("creator/", "POST")))}
+                onClick={() => action.run(async () => setUser(await api("creator/", "POST")), "Creator access is ready. You can publish a session.")}
               >
                 Become a creator
               </button>
@@ -465,7 +464,7 @@ function SessionForm({ item, user }) {
         start: start.toISOString(),
       });
       navigate("/creator");
-    });
+    }, item ? "Session changes saved." : "Your session has been published.");
   }
   return (
     <div className="editor-layout">
@@ -525,7 +524,7 @@ function SessionForm({ item, user }) {
                 action.run(async () => {
                   const result = await api("cover-images/", "POST", data);
                   setCoverImage(result.url);
-                });
+                }, "Cover uploaded. Publish or save the session to use it.");
               }} />
             <small>JPEG, PNG or WebP. Select a preset above to replace your upload.</small>
           </label>

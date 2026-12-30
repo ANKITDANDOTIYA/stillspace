@@ -23,7 +23,6 @@ import {
   X,
   Heart,
   ArrowRight,
-  CalendarDays,
   Search,
   ChevronDown,
   SlidersHorizontal,
@@ -35,7 +34,27 @@ import "@fontsource/dm-serif-display/latin-400-italic.css";
 import { api } from "./api";
 import { Avatar, Card, categories, Loading, Notice, Back, startDate, useData } from "./shared";
 import { Detail, Dashboard, Creator, Editor } from "./pages";
+import DatePicker, { dateOptions } from "./DatePicker";
+import { FeedbackProvider, useFeedback } from "./feedback";
 import "./style.css";
+
+function rememberProvider(provider) {
+  try {
+    sessionStorage.setItem("stillspace-oauth", provider);
+  } catch {
+    // Sign-in can continue when browser storage is unavailable.
+  }
+}
+
+function takeProvider() {
+  try {
+    const provider = sessionStorage.getItem("stillspace-oauth");
+    sessionStorage.removeItem("stillspace-oauth");
+    return provider;
+  } catch {
+    return null;
+  }
+}
 
 function Header({ user, logout, savedCount }) {
   const creator = user?.role === "creator";
@@ -100,6 +119,7 @@ function Header({ user, logout, savedCount }) {
 }
 
 function Catalog({ saved, toggle, favorites }) {
+  const notify = useFeedback();
   const { data, error } = useData("sessions/");
   const { state } = useLocation();
   useEffect(() => {
@@ -110,7 +130,7 @@ function Catalog({ saved, toggle, favorites }) {
   const [params, setParams] = useSearchParams();
   const query = params.get("q") || "";
   const category = params.get("category") || "All sessions";
-  const range = params.get("date") || "Any date";
+  const range = dateOptions.includes(params.get("date")) ? params.get("date") : "Any date";
   const sort = params.get("sort") || "Soonest";
   const available = params.has("available");
   const [showFilters, setShowFilters] = useState(available || params.has("duration"));
@@ -167,6 +187,7 @@ function Catalog({ saved, toggle, favorites }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 document.getElementById("catalog").scrollIntoView();
+                if (results) notify(`Showing ${results.length} matching ${results.length === 1 ? "session" : "sessions"}.`, "info");
               }}
             >
               <Search size={21} />
@@ -177,20 +198,7 @@ function Catalog({ saved, toggle, favorites }) {
                 value={query}
                 onChange={(e) => filter("q", e.target.value)}
               />
-              <label className="select">
-                <CalendarDays size={18} />
-                <span>{range}</span>
-                <ChevronDown size={15} />
-                <select
-                  aria-label="Date"
-                  value={range}
-                  onChange={(e) => filter("date", e.target.value === "Any date" ? "" : e.target.value)}
-                >
-                  {["Any date", ...Object.keys(days)].map((d) => (
-                    <option key={d}>{d}</option>
-                  ))}
-                </select>
-              </label>
+              <DatePicker value={range} onChange={(date) => filter("date", date === "Any date" ? "" : date)} />
               <button className="btn">Search</button>
             </form>
           </div>
@@ -310,6 +318,7 @@ function Catalog({ saved, toggle, favorites }) {
 }
 
 function SignIn({ user, setUser }) {
+  const notify = useFeedback();
   const [params] = useSearchParams();
   const next = params.get("next") || "";
   const destination = /^\d+$/.test(next)
@@ -334,9 +343,12 @@ function SignIn({ user, setUser }) {
     setError("");
     try {
       await api("auth/email/" + (register ? "register/" : "login/"), "POST", data);
-      setUser(await api("me/"));
+      const profile = await api("me/");
+      setUser(profile);
+      notify(register ? "Your account is ready. Welcome to Stillspace!" : "You’re signed in.");
     } catch (err) {
       setError(err.message);
+      notify(err.message, "error");
     } finally {
       setBusy(false);
     }
@@ -402,13 +414,15 @@ function SignIn({ user, setUser }) {
         </button>
         <div className="divider">or continue with</div>
         <div className="pair">
-          <a className="btn secondary" href={"/api/auth/google/?next=" + encodeURIComponent(next)}>
+          <a className="btn secondary" href={"/api/auth/google/?next=" + encodeURIComponent(next)}
+            onClick={() => rememberProvider("google")}>
             <b className="google-mark" aria-hidden="true">
               G
             </b>
             Google
           </a>
-          <a className="btn secondary" href={"/api/auth/github/?next=" + encodeURIComponent(next)}>
+          <a className="btn secondary" href={"/api/auth/github/?next=" + encodeURIComponent(next)}
+            onClick={() => rememberProvider("github")}>
             <Github size={20} />
             GitHub
           </a>
@@ -434,6 +448,7 @@ function SignIn({ user, setUser }) {
 }
 
 function App() {
+  const notify = useFeedback();
   const [user, setUser] = useState(undefined);
   const [problem, setProblem] = useState("");
   const [saved, setSaved] = useState(() => {
@@ -452,16 +467,25 @@ function App() {
   }, [pathname]);
   useEffect(() => {
     api("me/")
-      .then((profile) => setUser(profile ?? null))
+      .then((profile) => {
+        setUser(profile ?? null);
+        const provider = takeProvider();
+        if (provider) {
+          if (profile) notify(`Signed in with ${provider === "google" ? "Google" : "GitHub"}.`);
+        }
+      })
       .catch((e) => setProblem(e.message));
   }, []);
   function toggle(id) {
-    const next = saved.includes(id) ? saved.filter((n) => n !== id) : [...saved, id];
+    const wasSaved = saved.includes(id);
+    const next = wasSaved ? saved.filter((n) => n !== id) : [...saved, id];
     setSaved(next);
     try {
       localStorage.setItem("saved", JSON.stringify(next));
+      notify(wasSaved ? "Removed from saved sessions." : "Session added to your saved list.");
     } catch {
       setProblem("This browser blocked local storage. Saved sessions will reset on refresh.");
+      notify("Saved sessions could not be stored on this device.", "error");
     }
   }
   async function logout() {
@@ -469,8 +493,10 @@ function App() {
       await api("auth/logout/", "POST");
       setUser(null);
       navigate("/");
+      notify("You’ve signed out.");
     } catch (e) {
       setProblem(e.message);
+      notify(e.message, "error");
     }
   }
   function guard(page, guest) {
@@ -523,6 +549,6 @@ function App() {
 }
 createRoot(document.getElementById("root")).render(
   <BrowserRouter>
-    <App />
+    <FeedbackProvider><App /></FeedbackProvider>
   </BrowserRouter>,
 );
