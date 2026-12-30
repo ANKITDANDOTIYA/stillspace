@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.conf import settings
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -10,7 +11,14 @@ from rest_framework.response import Response
 
 from .auth import COOKIE
 from .models import Booking, Session
+from .payments import checkout
 from .serializers import BookingData, Profile, SessionData
+
+
+@api_view(["GET"])
+def features(request):
+    return Response({"payments": settings.STRIPE_SECRET_KEY.startswith("sk_test_"),
+                     "uploads": bool(settings.S3_BUCKET)})
 
 
 @ensure_csrf_cookie
@@ -128,5 +136,7 @@ def bookings(request):
         raise ValidationError("You already booked this session.")
     if item.bookings.count() >= item.capacity:
         raise ValidationError("This session is full.")
+    if item.price_cents:
+        return Response({"checkout": checkout(request.user, item)})
     booking = Booking.objects.create(session=item, attendee=request.user)
     return Response({"id": booking.pk}, status=201)

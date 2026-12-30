@@ -1,6 +1,6 @@
 # Stillspace
 
-A sessions marketplace built for the Ahoum SpiritualTech Full-Stack Developer Intern assignment. Visitors can find free online wellness sessions. Signed-in users can book a place, manage their profile and become creators.
+A sessions marketplace built for the Ahoum SpiritualTech Full-Stack Developer Intern assignment. Visitors can find online wellness sessions. Signed-in users can book a place, manage their profile and become creators.
 
 ## Run locally
 
@@ -55,6 +55,19 @@ Use **Sign in → Create account** to register with a name, email and password o
 5. Sign in with a second account in a private browser window and book the new session. The creator's dashboard shows the attendee under the booking count. Creators can also book other hosts' sessions.
 6. Edit the session or cancel it from the creator dashboard. A session with zero bookings can be deleted. A cancellation preserves booking records under **Past & cancelled**. Sessions move to history at their start time.
 
+## Bonus features
+
+**S3 uploads.** Open **Edit profile** and choose a JPEG, PNG or WebP up to 2 MB. The app validates the image, scales it to fit 512 × 512 pixels, re-encodes it as JPEG and stores it in a private S3 bucket. Refresh the page to verify persistence. SeaweedFS supplies the S3 API locally and stores objects in the `objects` volume. Its ports stay inside the Compose network. Configure `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_BUCKET` before first startup. The local defaults are for development only.
+
+**Stripe test payments.** Free sessions work without Stripe keys. For a paid test session, use a Stripe sandbox with a test secret key. Live keys are rejected.
+
+1. Set `STRIPE_SECRET_KEY` to your `sk_test_` key in the root `.env`. For webhook delivery, sign in to the Stripe CLI and run `stripe listen --events checkout.session.completed --forward-to localhost:8080/api/payments/webhook/`. Set `STRIPE_WEBHOOK_SECRET` to the listener's signing secret. Keep the listener running.
+2. Apply the settings with `docker compose up -d --build`. As a creator, publish a new session with a test price of 5 USD. The price stays fixed after publication. A price of zero creates a free session.
+3. From a second account, open the session and choose **Pay & book**. Use Stripe's test card `4242 4242 4242 4242`, any future expiry and any three-digit CVC. Check **My bookings** and the creator's attendee list. Cancelling checkout does not reserve a place.
+4. The backend verifies the checkout with Stripe on return or processes the signed completion webhook. Both paths use the same idempotent booking logic. If the session fills or is cancelled before fulfillment, the backend issues a test refund. No live payments are accepted.
+
+**Rate limiting.** Nginx limits authentication and avatar uploads to 10 requests per minute per IP, and bookings and payment requests to 20 per minute per IP, with short bursts. Excess requests receive HTTP 429. To verify locally, send 20 rapid GET requests to `/api/auth/github/` without following redirects and check the response codes.
+
 ## Architecture
 
 Nginx listens on loopback port 8080 and forwards API traffic to Django REST Framework and page requests to a separate Nginx container serving the React SPA. PostgreSQL is accessible within the Compose network. The gateway rate-limits authentication and booking requests per source IP.
@@ -73,6 +86,11 @@ Both OAuth providers use a session-bound state value. Django issues an eight-hou
 | /api/sessions/ | GET, POST | Public catalog, creator publishing |
 | /api/sessions/{id}/ | GET, PATCH, DELETE | Public details, owner changes |
 | /api/bookings/ | GET, POST | Own bookings, reserve with a JSON session ID |
+| /api/features/ | GET | Signed-in user, available upload and checkout options |
+| /api/me/avatar/ | POST | Signed-in user, multipart avatar upload |
+| /api/avatars/{key}/ | GET | Current profile image |
+| /api/payments/confirm/ | POST | Verify a signed-in attendee's Stripe Checkout session |
+| /api/payments/webhook/ | POST | Stripe-signed test completion events |
 
 ## Verification
 
@@ -82,4 +100,8 @@ docker compose exec backend python manage.py test
 docker compose exec backend python manage.py makemigrations --check --dry-run
 ```
 
-The Django suite uses a separate PostgreSQL test database and simulated OAuth responses. It covers email login, OAuth state, JWT, CSRF, role and ownership checks, booking history and simultaneous attempts to reserve the final seat. Use the demo flow above to verify a live OAuth app.
+The Django suite uses a separate PostgreSQL test database and simulated OAuth, Stripe and object storage responses. It covers email login, OAuth state, JWT, CSRF, role and ownership checks, booking history, simultaneous attempts to reserve the final seat, upload validation and payment verification. Use the demo flows above to exercise real provider connections.
+
+## Hosted configuration
+
+The included Render configuration builds `deploy/Dockerfile` from the repository root. It serves the React app and Django API behind Nginx on port 10000. Set the PostgreSQL connection variables, signing key and OAuth credentials in the hosting environment. Use the deployed HTTPS origin for both callback URLs. Render supplies `RENDER_EXTERNAL_URL` automatically. For hosted S3 uploads, set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` for an existing private S3-compatible bucket. The hosted app hides uploads and paid publishing until the corresponding credentials are configured.

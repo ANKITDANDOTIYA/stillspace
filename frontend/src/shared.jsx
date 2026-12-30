@@ -11,6 +11,7 @@ export const categories = {
   Mindfulness: Leaf,
 };
 export const photo = (item) => "/" + item.cover + ".webp";
+export const price = (cents) => (cents ? "$" + (cents / 100).toFixed(2) + " · Test" : "Free");
 export const startDate = (item) => new Date(item.start);
 export const time = (item) =>
   startDate(item).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -111,7 +112,7 @@ export function Card({ item, saved, toggle, booking }) {
                   ? "Full"
                   : remaining <= 3
                     ? remaining + (remaining === 1 ? " spot left" : " spots left")
-                    : "Free"}
+                    : price(item.price_cents)}
             </b>
           </div>
           <h3>{item.title}</h3>

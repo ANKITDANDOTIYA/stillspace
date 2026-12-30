@@ -1,6 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest.mock import patch
+from types import SimpleNamespace
+from io import BytesIO
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
 from urllib.parse import parse_qs, urlsplit
 
 from django.db import connections
@@ -95,6 +99,51 @@ class MarketplaceTests(TestCase):
         result = self.client.get(callback, {"code": "code", "state": state})
         self.assertEqual(result.url, "/creator")
         self.assertEqual(Account.objects.filter(github_id=123).count(), 1)
+
+
+class BonusTests(TestCase):
+    def setUp(self):
+        self.host = Account.objects.create(username="host", role="creator")
+        self.guest = Account.objects.create(username="guest")
+        self.client = client_for(self.guest)
+
+    @override_settings(STRIPE_SECRET_KEY="sk_test_example", STRIPE_WEBHOOK_SECRET="whsec_example")
+    @patch("market.payments.gateway")
+    def test_checkout(self, gateway):
+        item = Session.objects.create(creator=self.host, price_cents=500, **session_data())
+        checkout = gateway.return_value.v1.checkout.sessions
+        checkout.create.return_value.url = "https://checkout.stripe.com/test"
+        result = self.client.post("/api/bookings/", {"session": item.pk}, "application/json")
+        self.assertEqual(result.json()["checkout"], checkout.create.return_value.url)
+        self.assertEqual(checkout.create.call_args.args[0]["line_items"][0]["price_data"]["unit_amount"], 500)
+        self.assertFalse(Booking.objects.exists())
+        payment = SimpleNamespace(id="cs_test_sample", livemode=False, mode="payment", payment_status="unpaid",
+                                  currency="usd", amount_total=500, payment_intent="pi_test",
+                                  metadata={"attendee": str(self.guest.pk), "session": str(item.pk)})
+        checkout.retrieve.return_value = payment
+        payload = {"checkout": payment.id, "session": item.pk}
+        url = "/api/payments/confirm/"
+        self.assertEqual(self.client.post(url, payload, "application/json").status_code, 400)
+        payment.payment_status = "paid"
+        self.assertEqual(client_for(self.host).post(url, payload, "application/json").status_code, 400)
+        for _ in range(2):
+            self.assertEqual(self.client.post(url, payload, "application/json").status_code, 200)
+        self.assertEqual(Booking.objects.count(), 1)
+        self.assertEqual(self.client.post("/api/payments/webhook/", {}, "application/json").status_code, 400)
+
+    @override_settings(S3_BUCKET="avatars", S3_ENDPOINT="https://storage.example.org")
+    @patch("market.storage.client")
+    def test_upload(self, store):
+        url = "/api/me/avatar/"
+        self.assertEqual(self.client.post(url, {"avatar": SimpleUploadedFile("bad.png", b"abc")}).status_code, 400)
+        image = BytesIO()
+        Image.new("RGB", (800, 400)).save(image, format="PNG")
+        result = self.client.post(url, {"avatar": SimpleUploadedFile("image.png", image.getvalue())})
+        self.assertEqual(result.status_code, 200)
+        data = store.return_value.put_object.call_args.kwargs["Body"]
+        self.assertEqual(Image.open(BytesIO(data)).size, (512, 256))
+        store.return_value.get_object.return_value = {"Body": BytesIO(data)}
+        self.assertEqual(self.client.get(result.json()["avatar"]).content, data)
 
 
 class SignInTests(TestCase):

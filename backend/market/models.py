@@ -22,9 +22,11 @@ class Session(models.Model):
     capacity = models.PositiveIntegerField()
     cover = models.PositiveSmallIntegerField(default=1)
     cancelled = models.BooleanField(default=False)
+    price_cents = models.PositiveIntegerField(default=0)
 
 
 class Booking(models.Model):
+    checkout_id = models.CharField(max_length=255, unique=True, null=True)
     attendee = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="bookings")
     session = models.ForeignKey(Session, on_delete=models.PROTECT, related_name="bookings")
     created = models.DateTimeField(auto_now_add=True)

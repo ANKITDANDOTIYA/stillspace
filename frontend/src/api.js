@@ -1,9 +1,10 @@
 export async function api(path, method = "GET", data) {
   const csrf = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1];
+  const upload = data instanceof FormData;
   const response = await fetch("/api/" + path, {
     method,
-    headers: { "Content-Type": "application/json", "X-CSRFToken": csrf || "" },
-    body: JSON.stringify(data),
+    headers: { ...(upload ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrf || "" },
+    body: upload ? data : JSON.stringify(data),
   }).catch(() => {
     throw new Error("Connection failed. Check your network and try again.");
   });

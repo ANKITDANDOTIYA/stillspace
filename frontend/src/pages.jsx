@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { CalendarDays, Clock, Video, Users, Plus, Check, ArrowRight } from "lucide-react";
 import { api } from "./api";
@@ -12,6 +12,7 @@ import {
   Notice,
   SaveButton,
   photo,
+  price,
   status,
   time,
   upcoming,
@@ -42,6 +43,17 @@ export function Detail({ user, saved, toggle }) {
   const { data: item, error } = useData("sessions/" + id + "/");
   const action = useAction();
   const [confirmed, setConfirmed] = useState(false);
+  const checkout = new URLSearchParams(location.search).get("checkout");
+  const verification = useRef(false);
+  useEffect(() => {
+    if (user && item && checkout && !item.reserved && !verification.current) {
+      verification.current = true;
+      action.run(async () => {
+        await api("payments/confirm/", "POST", { checkout, session: item.id });
+        setConfirmed(true);
+      });
+    }
+  }, [user, item, checkout]);
   if (!item) return <Loading error={error} />;
   const booked = item.reserved || confirmed;
   const remaining = item.capacity - item.booked - Number(confirmed);
@@ -75,7 +87,7 @@ export function Detail({ user, saved, toggle }) {
         <aside className="panel">
           <div className="row">
             <h3>{status(item)} session</h3>
-            <b className="status">Free</b>
+            <b className="status">{price(item.price_cents)}</b>
           </div>
           <p>
             <CalendarDays size={19} />
@@ -94,6 +106,10 @@ export function Detail({ user, saved, toggle }) {
             {remaining} of {item.capacity} spots open
           </p>
           <small>Times shown in your local time zone</small>
+          {item.price_cents > 0 && <small>Stripe test checkout · No real money is charged.</small>}
+          {location.search === "?cancelled=1" && !booked && (
+            <p>Checkout cancelled. No booking was made.</p>
+          )}
           <div className="booking-action">
             <Notice error={action.error} />
             {!booked && upcoming(item) && (
@@ -128,12 +144,16 @@ export function Detail({ user, saved, toggle }) {
                 disabled={action.busy}
                 onClick={() =>
                   action.run(async () => {
-                    await api("bookings/", "POST", { session: item.id });
+                    const result = await api("bookings/", "POST", { session: item.id });
+                    if (result.checkout) {
+                      window.location.assign(result.checkout);
+                      return;
+                    }
                     setConfirmed(true);
                   })
                 }
               >
-                {action.busy ? "Booking…" : "Book now"}
+                {action.busy ? "Processing…" : item.price_cents ? "Pay & book" : "Book now"}
               </button>
             ) : (
               <Link className="btn" to={"/signin?next=" + id}>
@@ -148,6 +168,7 @@ export function Detail({ user, saved, toggle }) {
 }
 
 function Profile({ user, setUser, logout }) {
+  const { data: features } = useData("features/");
   const action = useAction();
   const [success, setSuccess] = useState(false);
   return (
@@ -157,6 +178,7 @@ function Profile({ user, setUser, logout }) {
       onSubmit={(e) => {
         e.preventDefault();
         const values = Object.fromEntries(new FormData(e.currentTarget));
+        if (!values.avatar && user.avatar.startsWith("/api/avatars/")) delete values.avatar;
         action.run(async () => {
           setUser(await api("me/", "PATCH", values));
           setSuccess(true);
@@ -171,13 +193,35 @@ function Profile({ user, setUser, logout }) {
         Name
         <input name="name" defaultValue={user.name} required maxLength={80} />
       </label>
+      {features?.uploads && (
+        <label>
+          Upload avatar (JPEG, PNG or WebP, up to 2 MB)
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={action.busy}
+            onChange={(event) => {
+              const file = event.target.files[0];
+              if (!file) return;
+              const data = new FormData();
+              data.append("avatar", file);
+              event.target.value = "";
+              action.run(async () => {
+                setUser(await api("me/avatar/", "POST", data));
+                setSuccess(true);
+              });
+            }}
+          />
+        </label>
+      )}
       <label>
         Avatar URL
         <input
+          key={user.avatar}
           type="url"
           name="avatar"
           placeholder="https://…"
-          defaultValue={user.avatar}
+          defaultValue={user.avatar.startsWith("https://") ? user.avatar : ""}
           maxLength={500}
         />
       </label>
@@ -348,7 +392,7 @@ export function Creator({ user, setUser }) {
         <div className="panel host-intro">
           <div>
             <h2>Host a session</h2>
-            <p>Share your practice with a free online session.</p>
+            <p>Share your practice with an online session.</p>
             <ul>
               <li>
                 <CalendarDays size={20} />
@@ -391,6 +435,7 @@ function localDate(value) {
 }
 
 function SessionForm({ item, user }) {
+  const { data: features } = useData("features/");
   const titleInput = useRef(null);
   const previewPanel = useRef(null);
   const action = useAction();
@@ -407,6 +452,7 @@ function SessionForm({ item, user }) {
       if (localDate(start) !== form.start) throw new Error("Choose a valid local time.");
       await api(item ? "sessions/" + item.id + "/" : "sessions/", item ? "PATCH" : "POST", {
         ...form,
+        price_cents: item?.price_cents ?? Math.round(Number(form.price || 0) * 100),
         cover,
         start: start.toISOString(),
       });
@@ -502,6 +548,15 @@ function SessionForm({ item, user }) {
             />
           </label>
         </div>
+        {!item && features?.payments && (
+          <label>
+            Test price (USD)
+            <input type="number" name="price" min="0" max="1000" step="0.01" defaultValue="0" required />
+            <small>
+              Use 0 for free or $0.50–$1,000 for Stripe test checkout. Price is fixed after publishing.
+            </small>
+          </label>
+        )}
         <Notice error={action.error} />
         <button className="btn" disabled={action.busy}>
           {action.busy ? "Saving…" : item ? "Save changes" : "Publish session"}
@@ -525,7 +580,9 @@ function SessionForm({ item, user }) {
           <div className="card-body">
             <div className="row">
               <span className="category">{preview.category}</span>
-              <b className="status">Free</b>
+              <b className="status">
+                {price(item?.price_cents ?? Math.round(Number(preview.price) * 100))}
+              </b>
             </div>
             <h3>{preview.title || "Your session title"}</h3>
             <span className="host">with {user.name}</span>
