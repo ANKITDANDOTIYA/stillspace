@@ -12,7 +12,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from .auth import COOKIE, issue
-from .models import Account, Booking, Session
+from .models import Account, Booking, ImageAsset, Session
 
 
 def client_for(account):
@@ -144,6 +144,31 @@ class BonusTests(TestCase):
         self.assertEqual(Image.open(BytesIO(data)).size, (512, 256))
         store.return_value.get_object.return_value = {"Body": BytesIO(data)}
         self.assertEqual(self.client.get(result.json()["avatar"]).content, data)
+
+    @override_settings(S3_BUCKET="")
+    def test_device_images_and_cover_ownership(self):
+        image = BytesIO()
+        Image.new("RGB", (800, 400), "green").save(image, format="PNG")
+
+        def file():
+            return SimpleUploadedFile("image.png", image.getvalue(), content_type="image/png")
+
+        avatar = self.client.post("/api/me/avatar/", {"avatar": file()})
+        self.assertEqual(avatar.status_code, 200)
+        url = avatar.json()["avatar"]
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(ImageAsset.objects.get(purpose="avatar").storage, "database")
+        self.assertEqual(self.client.post("/api/cover-images/", {"cover": file()}).status_code, 403)
+        host = Account.objects.create(username="creator", role="creator")
+        owner = client_for(host)
+        cover = owner.post("/api/cover-images/", {"cover": file()}).json()["url"]
+        self.assertEqual(self.client.get(cover).status_code, 404)
+        self.assertEqual(owner.get(cover).status_code, 200)
+        other = Account.objects.create(username="other", role="creator")
+        self.assertEqual(client_for(other).post("/api/sessions/", {**session_data(), "cover_image": cover}, "application/json").status_code, 400)
+        created = owner.post("/api/sessions/", {**session_data(), "cover_image": cover}, "application/json")
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(self.client.get(cover).status_code, 200)
 
 
 class SignInTests(TestCase):

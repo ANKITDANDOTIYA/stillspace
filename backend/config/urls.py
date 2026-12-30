@@ -13,6 +13,8 @@ urlpatterns = [
     path("api/auth/logout/", views.logout),
     path("api/me/", views.profile),
     path("api/me/avatar/", storage.upload),
+    path("api/cover-images/", storage.cover_upload),
+    path("api/images/<uuid:key>/", storage.image),
     path("api/avatars/<uuid:key>/", storage.avatar),
     path("api/payments/confirm/", payments.confirm),
     path("api/payments/webhook/", payments.webhook),

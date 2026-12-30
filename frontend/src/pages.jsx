@@ -170,24 +170,24 @@ export function Detail({ user, saved, toggle }) {
 function Profile({ user, setUser, logout }) {
   const { data: features } = useData("features/");
   const action = useAction();
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState("");
   return (
     <form
       className="panel narrow fields"
-      onChange={() => setSuccess(false)}
+      onChange={() => setSuccess("")}
       onSubmit={(e) => {
         e.preventDefault();
         const values = Object.fromEntries(new FormData(e.currentTarget));
-        if (!values.avatar && user.avatar.startsWith("/api/avatars/")) delete values.avatar;
+        if (!values.avatar) delete values.avatar;
         action.run(async () => {
           setUser(await api("me/", "PATCH", values));
-          setSuccess(true);
+          setSuccess("Profile saved.");
         });
       }}
     >
-      <div className="host">
+      <div className="profile-preview">
         <Avatar user={user} />
-        <b>{user.role === "creator" ? "Creator" : "User"}</b>
+        <div><b>{user.name}</b><small>{user.role === "creator" ? "Creator" : "User"}</small></div>
       </div>
       <label>
         Name
@@ -208,11 +208,17 @@ function Profile({ user, setUser, logout }) {
               event.target.value = "";
               action.run(async () => {
                 setUser(await api("me/avatar/", "POST", data));
-                setSuccess(true);
+                setSuccess("Profile photo updated.");
               });
             }}
           />
         </label>
+      )}
+      {user.avatar && (
+        <button type="button" className="plain" disabled={action.busy} onClick={() => action.run(async () => {
+          setUser(await api("me/", "PATCH", { avatar: "" }));
+          setSuccess("Profile photo removed.");
+        })}>Remove photo</button>
       )}
       <label>
         Avatar URL
@@ -226,7 +232,7 @@ function Profile({ user, setUser, logout }) {
         />
       </label>
       <Notice error={action.error} />
-      {success && <span role="status">Profile saved.</span>}
+      {success && <span role="status">{success}</span>}
       <button className="btn" disabled={action.busy}>
         Save changes
       </button>
@@ -441,6 +447,7 @@ function SessionForm({ item, user }) {
   const action = useAction();
   const navigate = useNavigate();
   const [cover, setCover] = useState(item?.cover || 1);
+  const [coverImage, setCoverImage] = useState(item?.cover_image || "");
   const [preview, setPreview] = useState(
     item || { title: "", category: "Yoga", minutes: 60, capacity: 12 },
   );
@@ -454,6 +461,7 @@ function SessionForm({ item, user }) {
         ...form,
         price_cents: item?.price_cents ?? Math.round(Number(form.price || 0) * 100),
         cover,
+        cover_image: coverImage,
         start: start.toISOString(),
       });
       navigate("/creator");
@@ -496,14 +504,32 @@ function SessionForm({ item, user }) {
                 type="button"
                 key={n}
                 aria-label={"Cover " + n}
-                aria-pressed={cover === n}
-                onClick={() => setCover(n)}
+                aria-pressed={!coverImage && cover === n}
+                onClick={() => { setCover(n); setCoverImage(""); }}
               >
                 <img src={photo({ cover: n })} alt="" />
               </button>
             ))}
           </div>
         </fieldset>
+        {features?.uploads && (
+          <label>
+            Upload a cover from your device (up to 2 MB)
+            <input type="file" accept="image/jpeg,image/png,image/webp" disabled={action.busy}
+              onChange={(event) => {
+                const file = event.target.files[0];
+                if (!file) return;
+                const data = new FormData();
+                data.append("cover", file);
+                event.target.value = "";
+                action.run(async () => {
+                  const result = await api("cover-images/", "POST", data);
+                  setCoverImage(result.url);
+                });
+              }} />
+            <small>JPEG, PNG or WebP. Select a preset above to replace your upload.</small>
+          </label>
+        )}
         <label>
           Description
           <textarea
@@ -575,7 +601,7 @@ function SessionForm({ item, user }) {
         </div>
         <div className="card">
           <div className="cover">
-            <img src={photo({ cover })} alt="" />
+            <img src={photo({ cover, cover_image: coverImage })} alt="" />
           </div>
           <div className="card-body">
             <div className="row">

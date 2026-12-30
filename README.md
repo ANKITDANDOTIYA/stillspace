@@ -2,6 +2,8 @@
 
 A sessions marketplace built for the Ahoum SpiritualTech Full-Stack Developer Intern assignment. Visitors can find online wellness sessions. Signed-in users can book a place, manage their profile and become creators.
 
+Live review site: [Stillspace](https://stillspace-r895.onrender.com/)
+
 ## Run locally
 
 Install Docker Desktop or Docker Engine with Compose v2, then run these commands from a terminal.
@@ -50,14 +52,14 @@ Use **Sign in → Create account** to register with a name, email and password o
 
 1. Browse **Explore**, filter by category or date, and search for a title or host. The heart saves a session in this browser.
 2. Select a session and choose **Sign in to book**. Use email, Google or GitHub, return to the detail page and select **Book now**. Check **My bookings** for the confirmation.
-3. Open **Edit profile** to update your display name or HTTPS avatar URL.
-4. Select **Host a session**, then **Become a creator**. Use **New session** to publish a future date, duration, capacity, cover and description. The form uses the browser's time zone.
+3. Open **Edit profile** to update your display name, upload a photo from your device, or use an HTTPS avatar URL. Device uploads save immediately. You can also remove your photo.
+4. Select **Host a session**, then **Become a creator**. Use **New session** to publish a future date, duration, capacity, cover and description. Choose a preset cover or upload one from your device. The form uses the browser's time zone.
 5. Sign in with a second account in a private browser window and book the new session. The creator's dashboard shows the attendee under the booking count. Creators can also book other hosts' sessions.
 6. Edit the session or cancel it from the creator dashboard. A session with zero bookings can be deleted. A cancellation preserves booking records under **Past & cancelled**. Sessions move to history at their start time.
 
 ## Bonus features
 
-**S3 uploads.** Open **Edit profile** and choose a JPEG, PNG or WebP up to 2 MB. The app validates the image, scales it to fit 512 × 512 pixels, re-encodes it as JPEG and stores it in a private S3 bucket. Refresh the page to verify persistence. SeaweedFS supplies the S3 API locally and stores objects in the `objects` volume. Its ports stay inside the Compose network. Configure `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_BUCKET` before first startup. The local defaults are for development only.
+**Image uploads and S3.** Profile photos and session covers accept JPEG, PNG or WebP up to 2 MB. The app validates and scales images to fit 512 × 512 pixels, then re-encodes them as JPEG. Local Compose uses a private SeaweedFS S3 bucket backed by the `objects` volume. Its ports stay inside the Compose network. Configure `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_BUCKET` before first startup. The local defaults are for development only. Hosted installations without an S3 bucket store images in PostgreSQL so uploads survive web service restarts. Uploaded covers are private until attached to a session.
 
 **Stripe test payments.** Free sessions work without Stripe keys. For a paid test session, use a Stripe sandbox with a test secret key. Live keys are rejected.
 
@@ -86,8 +88,10 @@ Both OAuth providers use a session-bound state value. Django issues an eight-hou
 | /api/sessions/ | GET, POST | Public catalog, creator publishing |
 | /api/sessions/{id}/ | GET, PATCH, DELETE | Public details, owner changes |
 | /api/bookings/ | GET, POST | Own bookings, reserve with a JSON session ID |
-| /api/features/ | GET | Signed-in user, available upload and checkout options |
+| /api/features/ | GET | Public configuration flags for uploads, storage and checkout |
 | /api/me/avatar/ | POST | Signed-in user, multipart avatar upload |
+| /api/cover-images/ | POST | Creator, multipart cover upload |
+| /api/images/{key}/ | GET | Published images or the owner's preview |
 | /api/avatars/{key}/ | GET | Current profile image |
 | /api/payments/confirm/ | POST | Verify a signed-in attendee's Stripe Checkout session |
 | /api/payments/webhook/ | POST | Stripe-signed test completion events |
@@ -104,4 +108,4 @@ The Django suite uses a separate PostgreSQL test database and simulated OAuth, S
 
 ## Hosted configuration
 
-The included Render configuration builds `deploy/Dockerfile` from the repository root. It serves the React app and Django API behind Nginx on port 10000. Set the PostgreSQL connection variables, signing key and OAuth credentials in the hosting environment. Use the deployed HTTPS origin for both callback URLs. Render supplies `RENDER_EXTERNAL_URL` automatically. For hosted S3 uploads, set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` for an existing private S3-compatible bucket. The hosted app hides uploads and paid publishing until the corresponding credentials are configured.
+The included Render configuration builds `deploy/Dockerfile` from the repository root. It serves the React app and Django API behind Nginx on port 10000. Set the PostgreSQL connection variables, signing key and OAuth credentials in the hosting environment. Use the deployed HTTPS origin for both callback URLs. Render supplies `RENDER_EXTERNAL_URL` automatically. For hosted S3 storage, set `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` for an existing private bucket. Set `S3_ENDPOINT` for an S3-compatible provider and `S3_REGION` if needed. Without `S3_BUCKET`, images use PostgreSQL. Paid publishing appears when `STRIPE_SECRET_KEY` contains a Stripe test key. Configure `STRIPE_WEBHOOK_SECRET` and a Stripe webhook pointing to `/api/payments/webhook/` for completion delivery when a browser does not return from checkout.

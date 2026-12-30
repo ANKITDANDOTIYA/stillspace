@@ -16,9 +16,10 @@ from .serializers import BookingData, Profile, SessionData
 
 
 @api_view(["GET"])
+@permission_classes([AllowAny])
 def features(request):
     return Response({"payments": settings.STRIPE_SECRET_KEY.startswith("sk_test_"),
-                     "uploads": bool(settings.S3_BUCKET)})
+                     "uploads": True, "storage": "s3" if settings.S3_BUCKET else "database"})
 
 
 @ensure_csrf_cookie
@@ -69,7 +70,7 @@ def sessions(request):
         items = catalog().filter(cancelled=False, start__gt=timezone.now())
         return Response(SessionData(items, many=True).data)
     require_creator(request.user)
-    data = SessionData(data=request.data)
+    data = SessionData(data=request.data, context={"request": request})
     data.is_valid(raise_exception=True)
     item = data.save(creator=request.user)
     item.booked = 0
@@ -96,7 +97,7 @@ def detail(request, pk):
         else:
             item.delete()
         return Response(status=204)
-    data = SessionData(item, data=request.data, partial=True)
+    data = SessionData(item, data=request.data, partial=True, context={"request": request})
     data.is_valid(raise_exception=True)
     data.save()
     item.booked = item.bookings.count()

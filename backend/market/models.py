@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+import uuid
 
 
 class Account(AbstractUser):
@@ -21,8 +22,18 @@ class Session(models.Model):
     minutes = models.PositiveIntegerField()
     capacity = models.PositiveIntegerField()
     cover = models.PositiveSmallIntegerField(default=1)
+    cover_image = models.CharField(max_length=100, blank=True, default="")
     cancelled = models.BooleanField(default=False)
     price_cents = models.PositiveIntegerField(default=0)
+
+
+class ImageAsset(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="images")
+    purpose = models.CharField(max_length=10, choices=[("avatar", "Avatar"), ("cover", "Cover")])
+    storage = models.CharField(max_length=8, choices=[("database", "Database"), ("s3", "S3")])
+    content = models.BinaryField(null=True, editable=False)
+    created = models.DateTimeField(auto_now_add=True)
 
 
 class Booking(models.Model):

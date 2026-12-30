@@ -2,7 +2,9 @@ from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Account, Booking, Session
+from .models import Account, Booking, ImageAsset, Session
+import re
+from uuid import UUID
 
 
 class Profile(serializers.ModelSerializer):
@@ -14,7 +16,7 @@ class Profile(serializers.ModelSerializer):
         read_only_fields = ["role"]
 
     def validate_avatar(self, value):
-        if value and value != self.instance.avatar:
+        if value and (not self.instance or value != self.instance.avatar):
             if not value.startswith("https://"):
                 raise serializers.ValidationError("Enter an HTTPS image URL.")
             serializers.URLField().run_validation(value)
@@ -32,12 +34,26 @@ class SessionData(serializers.ModelSerializer):
     class Meta:
         model = Session
         fields = ["id", "title", "description", "category", "creator", "start",
-                  "minutes", "capacity", "cover", "booked", "cancelled", "price_cents"]
+                  "minutes", "capacity", "cover", "cover_image", "booked", "cancelled", "price_cents"]
         read_only_fields = ["cancelled"]
 
     def validate_start(self, value):
         if value <= timezone.now():
             raise serializers.ValidationError("Choose a future start time.")
+        return value
+
+    def validate_cover_image(self, value):
+        if not value:
+            return ""
+        match = re.fullmatch(r"/api/images/([0-9a-f-]{36})/", value)
+        request = self.context.get("request")
+        try:
+            key = UUID(match.group(1)) if match else None
+        except ValueError:
+            key = None
+        if (not key or not request or not request.user.is_authenticated
+                or not ImageAsset.objects.filter(pk=key, owner=request.user, purpose="cover").exists()):
+            raise serializers.ValidationError("Choose an uploaded cover belonging to your account.")
         return value
 
     def validate_price_cents(self, value):

@@ -10,7 +10,7 @@ export const categories = {
   Breathwork: Wind,
   Mindfulness: Leaf,
 };
-export const photo = (item) => "/" + item.cover + ".webp";
+export const photo = (item) => item.cover_image || "/" + item.cover + ".webp";
 export const price = (cents) => (cents ? "$" + (cents / 100).toFixed(2) + " · Test" : "Free");
 export const startDate = (item) => new Date(item.start);
 export const time = (item) =>
